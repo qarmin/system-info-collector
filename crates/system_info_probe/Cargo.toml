@@ -24,7 +24,6 @@ nvml-wrapper = { version = "0.13", optional = true }
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-amdgpu-sysfs = { version = "0.22", optional = true }
 socket2 = { version = "0.6", features = ["all"], optional = true }
 
 [features]
@@ -32,7 +31,7 @@ default = ["disk", "network"]
 disk = ["sysinfo/disk"]
 network = ["sysinfo/network"]
 gpu-nvidia = ["dep:nvml-wrapper"]
-gpu-amd = ["dep:amdgpu-sysfs"]
+gpu-amd = []
 gpu-intel = []
 gpu-vivante = []
 ping = ["dep:socket2"]

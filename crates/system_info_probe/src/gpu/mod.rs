@@ -161,7 +161,7 @@ enum Reader {
     #[cfg(feature = "gpu-nvidia")]
     Nvidia(u32),
     #[cfg(all(target_os = "linux", feature = "gpu-amd"))]
-    Amd(Box<amdgpu_sysfs::gpu_handle::GpuHandle>),
+    Amd(amd::AmdReader),
     #[cfg(all(target_os = "linux", feature = "gpu-intel"))]
     Intel(intel::IntelReader),
     #[cfg(all(target_os = "linux", feature = "gpu-vivante"))]
@@ -203,7 +203,7 @@ impl GpuSampler {
                 #[cfg(feature = "gpu-nvidia")]
                 Reader::Nvidia(index) => nvidia::read(self.nvml.as_ref()?, *index),
                 #[cfg(all(target_os = "linux", feature = "gpu-amd"))]
-                Reader::Amd(handle) => Some(amd::read(handle)),
+                Reader::Amd(reader) => Some(reader.read()),
                 #[cfg(all(target_os = "linux", feature = "gpu-intel"))]
                 Reader::Intel(reader) => Some(reader.read(taken_at)),
                 #[cfg(all(target_os = "linux", feature = "gpu-vivante"))]
@@ -221,9 +221,7 @@ impl Reader {
             #[cfg(feature = "gpu-nvidia")]
             GpuKind::Nvidia { nvml_index } => Self::Nvidia(*nvml_index),
             #[cfg(all(target_os = "linux", feature = "gpu-amd"))]
-            GpuKind::Amd { device_path } => {
-                amdgpu_sysfs::gpu_handle::GpuHandle::new_from_path(device_path.clone()).map_or(Self::Unavailable, |h| Self::Amd(Box::new(h)))
-            }
+            GpuKind::Amd { device_path } => Self::Amd(amd::AmdReader::new(device_path)),
             #[cfg(all(target_os = "linux", feature = "gpu-intel"))]
             GpuKind::Intel { device_path } => Self::Intel(intel::IntelReader::new(device_path)),
             #[cfg(all(target_os = "linux", feature = "gpu-vivante"))]
