@@ -6,20 +6,30 @@ use super::GpuReading;
 /// Utilization from RC6 residency, the time the GPU spent power-saving:
 /// `busy = 1 - rc6_delta / elapsed`.
 pub struct IntelReader {
-    rc6_path: PathBuf,
+    rc6_path: Option<PathBuf>,
     previous: Option<(u64, Instant)>,
 }
 
 impl IntelReader {
+    /// i915 keeps the residency next to the card (`cardN/gt/gt0`), xe below the device.
     pub fn new(device_path: &Path) -> Self {
-        Self {
-            rc6_path: device_path.join("gt/gt0/rc6_residency_ms"),
-            previous: None,
-        }
+        let card_path = device_path.parent().unwrap_or(device_path);
+        let rc6_path = [
+            card_path.join("gt/gt0/rc6_residency_ms"),
+            card_path.join("power/rc6_residency_ms"),
+            device_path.join("tile0/gt0/gtidle/idle_residency_ms"),
+        ]
+        .into_iter()
+        .find(|path| path.exists());
+        Self { rc6_path, previous: None }
     }
 
     pub fn read(&mut self, now: Instant) -> GpuReading {
-        let rc6_ms = std::fs::read_to_string(&self.rc6_path).ok().and_then(|s| s.trim().parse::<u64>().ok());
+        let rc6_ms = self
+            .rc6_path
+            .as_ref()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|s| s.trim().parse::<u64>().ok());
         let utilization_percent = match (rc6_ms, self.previous) {
             (Some(rc6), Some((previous_rc6, previous_at))) => {
                 busy_percent(rc6.saturating_sub(previous_rc6), now.duration_since(previous_at).as_millis() as u64)
