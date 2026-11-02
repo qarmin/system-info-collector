@@ -134,23 +134,26 @@ pub struct MachineInfo {
 
 impl MachineInfo {
     pub fn read() -> Self {
-        let mut sys = sysinfo::System::new();
-        sys.refresh_memory();
-        sys.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
+        let sys = sysinfo::System::new().ok().map(|mut sys| {
+            sys.refresh_memory();
+            sys.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
+            sys
+        });
+        let cpus = sys.as_ref().map_or(&[][..], sysinfo::System::cpus);
         Self {
-            hostname: sysinfo::System::host_name(),
+            hostname: sysinfo::System::host_name().ok(),
             // `long_os_version` spells this "Linux (Ubuntu 24.04)", which reads oddly in a panel.
             os_name: match (sysinfo::System::name(), sysinfo::System::os_version()) {
-                (Some(name), Some(version)) => Some(format!("{name} {version}")),
-                (Some(name), None) => Some(name),
-                _ => sysinfo::System::long_os_version(),
+                (Ok(name), Ok(version)) => Some(format!("{name} {version}")),
+                (Ok(name), Err(_)) => Some(name),
+                _ => sysinfo::System::long_os_version().ok(),
             },
-            kernel_version: sysinfo::System::kernel_version(),
-            cpu_model: sys.cpus().first().map(|c| c.brand().trim().to_string()).filter(|b| !b.is_empty()),
-            logical_cores: sys.cpus().len().max(1),
-            physical_cores: sysinfo::System::physical_core_count(),
-            total_memory_bytes: sys.total_memory(),
-            total_swap_bytes: sys.total_swap(),
+            kernel_version: sysinfo::System::kernel_version().ok(),
+            cpu_model: cpus.first().map(|c| c.brand().trim().to_string()).filter(|b| !b.is_empty()),
+            logical_cores: cpus.len().max(1),
+            physical_cores: sysinfo::System::physical_core_count().ok(),
+            total_memory_bytes: sys.as_ref().map_or(0, sysinfo::System::total_memory),
+            total_swap_bytes: sys.as_ref().map_or(0, sysinfo::System::total_swap),
         }
     }
 }
@@ -173,7 +176,7 @@ impl SystemSampler {
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let mut sys = sysinfo::System::new();
+            let mut sys = sysinfo::System::new()?;
             sys.refresh_cpu_usage();
             Ok(Self { sys })
         }
@@ -203,7 +206,7 @@ impl SystemSampler {
         self.sys.refresh_memory();
         let usage = CpuUsage {
             total_percent: self.sys.global_cpu_usage(),
-            per_core_percent: self.sys.cpus().iter().map(sysinfo::Cpu::cpu_usage).collect(),
+            per_core_percent: self.sys.cpus().iter().map(sysinfo::Cpu::usage).collect(),
         };
         let total = self.sys.total_memory();
         let available = self.sys.available_memory();

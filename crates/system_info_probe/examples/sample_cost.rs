@@ -37,7 +37,7 @@ fn main() {
         .with_memory()
         .with_exe(UpdateKind::OnlyIfNotSet)
         .with_cmd(UpdateKind::OnlyIfNotSet);
-    let mut sys = System::new();
+    let mut sys = System::new().expect("sysinfo supports this platform");
     let sysinfo = time(|| {
         sys.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh);
     });

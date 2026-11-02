@@ -134,7 +134,7 @@ fn discover_drm(gpus: &mut Vec<Gpu>) {
 fn kernel_driver_version(device_path: &std::path::Path) -> Option<String> {
     let driver = crate::pci::driver_name(device_path)?;
     let module_version = std::fs::read_to_string(format!("/sys/module/{driver}/version")).ok();
-    Some(match (module_version, sysinfo::System::kernel_version()) {
+    Some(match (module_version, sysinfo::System::kernel_version().ok()) {
         (Some(version), _) => format!("{driver} {}", version.trim()),
         (None, Some(kernel)) => format!("{driver} (kernel {kernel})"),
         (None, None) => driver,

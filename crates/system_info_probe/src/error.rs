@@ -12,6 +12,8 @@ pub enum ProbeError {
     Io(#[from] std::io::Error),
     #[error("invalid configuration: {0}")]
     InvalidConfig(String),
+    #[error("sysinfo: {0}")]
+    Sysinfo(#[from] sysinfo::Error),
     #[error("the sampling thread panicked")]
     WorkerPanicked,
     #[cfg(feature = "gpu-nvidia")]

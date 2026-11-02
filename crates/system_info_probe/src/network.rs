@@ -86,7 +86,9 @@ pub fn interface_names() -> Vec<String> {
         .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
         .unwrap_or_default();
     #[cfg(not(target_os = "linux"))]
-    let mut names: Vec<String> = sysinfo::Networks::new_with_refreshed_list().keys().cloned().collect();
+    let mut names: Vec<String> = sysinfo::Networks::new_with_refreshed_list()
+        .map(|networks| networks.keys().map(|name| name.to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
     names.sort_unstable();
     names
 }
@@ -161,7 +163,7 @@ pub struct NetworkSampler {
     #[cfg(target_os = "linux")]
     scratch: (String, String),
     #[cfg(not(target_os = "linux"))]
-    networks: sysinfo::Networks,
+    networks: Option<sysinfo::Networks>,
 }
 
 impl NetworkSampler {
@@ -171,7 +173,7 @@ impl NetworkSampler {
             #[cfg(target_os = "linux")]
             scratch: (String::new(), String::new()),
             #[cfg(not(target_os = "linux"))]
-            networks: sysinfo::Networks::new_with_refreshed_list(),
+            networks: sysinfo::Networks::new_with_refreshed_list().ok(),
         }
     }
 
@@ -207,12 +209,15 @@ impl NetworkSampler {
     #[cfg(not(target_os = "linux"))]
     pub fn sample(&mut self) -> NetworkSample {
         let taken_at = Instant::now();
-        self.networks.refresh(true);
+        if let Some(networks) = &mut self.networks {
+            networks.refresh(true);
+        }
+        let networks = self.networks.as_ref();
         let counters = self
             .interfaces
             .iter()
             .map(|iface| {
-                self.networks.get(&iface.name).map(|n| NetworkCounters {
+                networks?.get(std::ffi::OsStr::new(&iface.name)).map(|n| NetworkCounters {
                     rx_bytes: n.total_received(),
                     tx_bytes: n.total_transmitted(),
                 })

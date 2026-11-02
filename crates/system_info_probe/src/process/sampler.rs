@@ -399,9 +399,8 @@ struct Backend {
 
 #[cfg(not(target_os = "linux"))]
 impl Backend {
-    #[expect(clippy::unnecessary_wraps, reason = "same signature as the Linux backend")]
     fn system() -> ProbeResult<Self> {
-        let mut sys = sysinfo::System::new();
+        let mut sys = sysinfo::System::new()?;
         sys.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
         Ok(Self { sys })
     }

@@ -62,7 +62,9 @@ pub fn short_device_name(device: &str) -> &str {
 
 /// Every mounted non-virtual filesystem, in the order the OS lists them.
 pub fn filesystems() -> Vec<Filesystem> {
-    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else {
+        return Vec::new();
+    };
     disks
         .iter()
         .filter(|d| {
@@ -412,8 +414,8 @@ pub fn space(mount_point: &str) -> Option<DiskSpace> {
 
 #[cfg(not(unix))]
 pub fn space(mount_point: &str) -> Option<DiskSpace> {
-    let disks = sysinfo::Disks::new_with_refreshed_list();
-    disks
+    sysinfo::Disks::new_with_refreshed_list()
+        .ok()?
         .iter()
         .find(|d| d.mount_point().to_string_lossy() == mount_point)
         .map(|d| DiskSpace {

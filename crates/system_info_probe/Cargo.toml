@@ -13,7 +13,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-sysinfo = { version = "0.39", default-features = false, features = ["system", "user"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system", "user"] }
 thiserror = "2.0"
 log = "0.4"
 serde = { version = "1.0", features = ["derive", "rc"], optional = true }
