@@ -41,8 +41,12 @@ pub struct Interface {
 }
 
 impl Interface {
-    /// Kind, model and speed are best effort and only known on Linux.
+    /// Kind, model and speed are best effort and only known on Linux and macOS.
     pub fn describe(name: &str) -> Self {
+        #[cfg(target_os = "macos")]
+        {
+            macos::describe(name, &macos::hardware_ports())
+        }
         #[cfg(target_os = "linux")]
         {
             let sys_path = std::path::Path::new("/sys/class/net").join(name);
@@ -67,7 +71,7 @@ impl Interface {
                 speed_mbps,
             }
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             Self {
                 name: name.to_string(),
@@ -104,7 +108,14 @@ pub enum InterfaceQuery {
 
 /// Chosen interfaces, sorted by name, and the requested names that do not exist.
 pub fn select(query: &InterfaceQuery) -> (Vec<Interface>, Vec<String>) {
-    let real: Vec<String> = interface_names().into_iter().filter(|n| !is_virtual_name(n)).collect();
+    #[cfg(target_os = "macos")]
+    let ports = macos::hardware_ports();
+    #[cfg(target_os = "macos")]
+    let (is_virtual, describe) = (|name: &str| macos::is_virtual(name, &ports), |name: &str| macos::describe(name, &ports));
+    #[cfg(not(target_os = "macos"))]
+    let (is_virtual, describe) = (is_virtual_name, Interface::describe);
+
+    let real: Vec<String> = interface_names().into_iter().filter(|n| !is_virtual(n)).collect();
     let (mut names, missing) = match query {
         InterfaceQuery::All { excluded } => (real.into_iter().filter(|n| !excluded.contains(n)).collect::<Vec<_>>(), Vec::new()),
         InterfaceQuery::Requested(requested) => {
@@ -113,7 +124,7 @@ pub fn select(query: &InterfaceQuery) -> (Vec<Interface>, Vec<String>) {
         }
     };
     names.sort_unstable();
-    (names.iter().map(|n| Interface::describe(n)).collect(), missing)
+    (names.iter().map(|n| describe(n)).collect(), missing)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -227,6 +238,116 @@ impl NetworkSampler {
     }
 }
 
+/// One `Hardware Port` block of `networksetup -listallhardwareports`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HardwarePort {
+    pub port: String,
+    pub device: String,
+    pub mac: Option<String>,
+}
+
+pub fn parse_hardware_ports(output: &str) -> Vec<HardwarePort> {
+    let mut ports = Vec::new();
+    let mut port: Option<String> = None;
+    for line in output.lines() {
+        if let Some(name) = line.strip_prefix("Hardware Port:") {
+            port = Some(name.trim().to_string());
+        } else if let Some(device) = line.strip_prefix("Device:")
+            && let Some(port) = port.take()
+        {
+            ports.push(HardwarePort {
+                port,
+                device: device.trim().to_string(),
+                mac: None,
+            });
+        } else if let Some(mac) = line.strip_prefix("Ethernet Address:")
+            && let Some(last) = ports.last_mut()
+            && last.mac.is_none()
+        {
+            last.mac = Some(mac.trim().to_string()).filter(|mac| mac != "N/A");
+        }
+    }
+    ports
+}
+
+/// The U/L bit of the first octet.  macOS gives Thunderbolt ports, their bridge and its own virtual
+/// adapters made-up addresses, while real network cards carry the vendor's.
+pub fn is_locally_administered(mac: &str) -> bool {
+    mac.split(':')
+        .next()
+        .and_then(|octet| u8::from_str_radix(octet, 16).ok())
+        .is_some_and(|octet| octet & 0x02 != 0)
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use super::{HardwarePort, Interface, InterfaceKind, is_locally_administered, is_virtual_name, parse_hardware_ports};
+
+    pub fn hardware_ports() -> Vec<HardwarePort> {
+        std::process::Command::new("/usr/sbin/networksetup")
+            .arg("-listallhardwareports")
+            .output()
+            .map(|output| parse_hardware_ports(&String::from_utf8_lossy(&output.stdout)))
+            .unwrap_or_default()
+    }
+
+    /// Anything that is not a hardware port with a vendor address: utun, awdl, llw, anpi, bridges,
+    /// Thunderbolt ports.  Falls back to the name prefixes when `networksetup` gave nothing.
+    pub fn is_virtual(name: &str, ports: &[HardwarePort]) -> bool {
+        if ports.is_empty() {
+            return is_virtual_name(name);
+        }
+        ports
+            .iter()
+            .find(|p| p.device == name)
+            .is_none_or(|p| p.mac.as_deref().is_none_or(is_locally_administered))
+    }
+
+    pub fn describe(name: &str, ports: &[HardwarePort]) -> Interface {
+        let port = ports.iter().find(|p| p.device == name);
+        let kind = match port {
+            Some(p) if p.port.contains("Wi-Fi") || p.port.contains("AirPort") => InterfaceKind::Wifi,
+            Some(_) if !is_virtual(name, ports) => InterfaceKind::Ethernet,
+            _ => InterfaceKind::Virtual,
+        };
+        let says_more_than_kind = |p: &&HardwarePort| !p.port.replace('-', "").eq_ignore_ascii_case(kind.label());
+        Interface {
+            name: name.to_string(),
+            kind,
+            model: port.filter(says_more_than_kind).map(|p| p.port.clone()),
+            speed_mbps: link_speed_mbps(name),
+        }
+    }
+
+    /// `ifi_baudrate` of the interface's link-layer entry; 0 while the link is down.
+    fn link_speed_mbps(name: &str) -> Option<u64> {
+        let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+        // SAFETY: getifaddrs fills `list` with a linked list freed below.
+        if unsafe { libc::getifaddrs(&raw mut list) } != 0 {
+            return None;
+        }
+        let mut speed = None;
+        let mut cursor = list;
+        while !cursor.is_null() {
+            // SAFETY: every node of the list stays valid until freeifaddrs.
+            let entry = unsafe { &*cursor };
+            cursor = entry.ifa_next;
+            // SAFETY: ifa_name is a NUL-terminated string and ifa_addr, when set, a valid sockaddr.
+            let is_link = !entry.ifa_addr.is_null() && i32::from(unsafe { (*entry.ifa_addr).sa_family }) == libc::AF_LINK;
+            if !is_link || entry.ifa_data.is_null() || unsafe { std::ffi::CStr::from_ptr(entry.ifa_name) }.to_bytes() != name.as_bytes() {
+                continue;
+            }
+            // SAFETY: for AF_LINK entries ifa_data points at the interface's if_data.
+            let baudrate = unsafe { (*entry.ifa_data.cast::<libc::if_data>()).ifi_baudrate };
+            speed = Some(u64::from(baudrate) / 1_000_000).filter(|&mbps| mbps > 0);
+            break;
+        }
+        // SAFETY: `list` came from getifaddrs and is not used afterwards.
+        unsafe { libc::freeifaddrs(list) };
+        speed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,6 +360,40 @@ mod tests {
         for name in ["eth0", "wlan0", "enp3s0", "wlp2s0"] {
             assert!(!is_virtual_name(name), "{name}");
         }
+    }
+
+    #[test]
+    fn keeps_only_vendor_addressed_macos_ports() {
+        let output = "\
+Hardware Port: Ethernet
+Device: en0
+Ethernet Address: a4:fc:14:2f:b4:f8
+
+Hardware Port: Ethernet Adapter (en6)
+Device: en6
+Ethernet Address: 9a:e9:c7:da:64:6d
+
+Hardware Port: Thunderbolt Bridge
+Device: bridge0
+Ethernet Address: 36:50:8e:52:62:80
+
+Hardware Port: Wi-Fi
+Device: en1
+Ethernet Address: a4:fc:14:20:c0:a8
+
+VLAN Configurations
+===================
+";
+        let ports = parse_hardware_ports(output);
+        assert_eq!(ports.len(), 4);
+        assert_eq!(ports[3].port, "Wi-Fi");
+        assert_eq!(ports[3].device, "en1");
+        let vendor: Vec<&str> = ports
+            .iter()
+            .filter(|p| !p.mac.as_deref().is_none_or(is_locally_administered))
+            .map(|p| p.device.as_str())
+            .collect();
+        assert_eq!(vendor, ["en0", "en1"]);
     }
 
     #[test]
