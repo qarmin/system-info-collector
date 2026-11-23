@@ -56,6 +56,18 @@ Installing on *another* Linux machine works the same way over ssh - `just full_s
 machine, `just full_send_arm 192.168.1.60` for an ARM device reachable as root (32 or 64-bit is
 detected over ssh).
 
+### macOS - as a background service
+
+`just install_mac user@mac-host` builds the app on the Mac over ssh (cross-compiling needs Apple's SDK, so the Mac needs
+a Rust toolchain - or pass another Mac account that has one, `just install_mac user@mac-host builder@mac-host`) and
+installs a launchd daemon there: it starts on boot without anyone logging in, restarts when it exits, and runs as root,
+as only root sees other users' processes. It asks for the sudo password on the Mac once.
+
+Data goes to `/usr/local/system-info-collector/data.csv`, the log next to it, and the dashboard is at
+`http://mac-host:5998`. A locally built binary is only ad-hoc signed, so when the macOS firewall is on the install also
+allows it there - after every build, as the rule is tied to the signature. Ssh options for the Mac, e.g. another ssh
+config, go into `MAC_SSH_OPTS`. To remove it: `just uninstall_mac user@mac-host` (the data stays).
+
 ### Just the binary
 
 ```
@@ -115,8 +127,8 @@ Pick metrics with `-m`. The default is `cpu-usage-total memory-used`.
 | `disk-busy` | % | iostat's `%util`. Linux only. On NVMe it reaches 100% long before the drive is saturated - read it next to the throughput columns |
 | `disk-read`, `disk-write` | MiB/s | Linux only |
 | `gpu-utilization`, `gpu-memory-used`, `gpu-temperature` | %, MiB, °C | NVIDIA via NVML, AMD and Intel via sysfs. Multiple GPUs supported |
-| `ping-latency` | ms | Average ICMP round trip per `--ping-target` within one row. Linux only. Empty when nothing came back |
-| `ping-loss` | % | Share of echo requests with no reply within `--ping-timeout`. Linux only |
+| `ping-latency` | ms | Average ICMP round trip per `--ping-target` within one row. Linux and macOS. Empty when nothing came back |
+| `ping-loss` | % | Share of echo requests with no reply within `--ping-timeout`. Linux and macOS |
 
 Named processes can be tracked too - their CPU and memory land in their own columns:
 
@@ -157,7 +169,8 @@ holds the requests answered or timed out since the previous one, so with `-c 1` 
 
 Pinging needs an ICMP socket: either `net.ipv4.ping_group_range` covering your group (the default on most desktop
 distributions) or `CAP_NET_RAW` (root, or `sudo setcap cap_net_raw+ep ./system_info_collector`). Without either the
-ping columns are left out of the file and the live dashboard shows a warning.
+ping columns are left out of the file and the live dashboard shows a warning. macOS allows unprivileged ICMP sockets, so
+there it needs nothing.
 
 ## Live dashboard
 
@@ -290,7 +303,9 @@ sudo systemctl status system-info-collector
 ## OS support
 
 Linux is fully supported and gets the most detail, because several things are read straight from `/proc`. macOS works
-too, except for disk activity and the `/proc`-based parts of process sessions. On Windows per-process CPU and memory
+too, except for disk activity, GPUs and the `/proc`-based parts of process sessions; `--all-networks` keeps only the
+hardware ports with a vendor MAC address (Ethernet, Wi-Fi, USB adapters), not the dozens of tunnel, AirDrop and
+Thunderbolt bridge interfaces macOS creates. On Windows per-process CPU and memory
 are not collected; everything else works.
 
 ## Resource use

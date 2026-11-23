@@ -15,7 +15,7 @@
 #   run      collecting on this machine
 #   session  recording every process for a short period
 #   plots    turning collected CSVs into HTML reports
-#   deploy   installing the systemd service here or on another machine
+#   deploy   installing the systemd service here or on another machine, the launchd one on a Mac
 #
 # Notes:
 #   - `metrics` is space-separated (matches the CLI's `-m` flag), not comma-separated.
@@ -476,6 +476,33 @@ full_install metrics=default_metrics disks=default_disks service_file="system-in
     sudo systemctl enable system-info-collector
     sudo systemctl restart system-info-collector
     sudo systemctl status --no-pager system-info-collector
+
+# macOS has no disk activity counters and no supported GPU, so those metrics are left out.
+mac_metrics := "cpu-usage-total memory-used memory-available network-rx network-tx disk-used disk-available ping-latency"
+# Extra ssh/scp/rsync options for the Mac, e.g. MAC_SSH_OPTS="-F $HOME/.ssh/other_config".
+mac_ssh_opts := env("MAC_SSH_OPTS", "")
+mac_build_dir := ".cache/system-info-collector-src"
+
+# The build runs on a Mac (cross-compiling needs Apple's SDK): on `target` itself, or on
+# `build_host` when the target account has no Rust toolchain. Asks for the sudo password on `target` once.
+[doc('Builds on a Mac over ssh and installs a launchd service on `target` (user@host) that starts on boot')]
+[group('deploy')]
+install_mac target build_host=target metrics=mac_metrics port="5998":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rsync -az --delete -e "ssh {{ mac_ssh_opts }}" --exclude target --exclude .git --exclude .idea --exclude tmp --exclude '/*.csv' --exclude '/*.html' ./ "{{ build_host }}:{{ mac_build_dir }}/"
+    ssh {{ mac_ssh_opts }} "{{ build_host }}" "bash -lc 'command -v cargo >/dev/null || { echo \"no cargo on {{ build_host }} - install rustup there or pass another build_host\" >&2; exit 1; }; cd {{ mac_build_dir }} && cargo build --release -p system_info_collector --target-dir target'"
+    staging=$(mktemp -d)
+    trap 'rm -rf "$staging"' EXIT
+    scp {{ mac_ssh_opts }} "{{ build_host }}:{{ mac_build_dir }}/target/release/system_info_collector" "$staging/"
+    scp {{ mac_ssh_opts }} "$staging/system_info_collector" macos-service.sh "{{ target }}:/tmp/"
+    ssh -t {{ mac_ssh_opts }} "{{ target }}" "sudo bash /tmp/macos-service.sh install /tmp/system_info_collector {{ port }} -m {{ metrics }} --all-networks --all-disks -c 1.0; rc=\$?; rm -f /tmp/macos-service.sh /tmp/system_info_collector; exit \$rc"
+
+[doc('Removes the launchd service installed by install_mac, keeping the collected data')]
+[group('deploy')]
+uninstall_mac target:
+    scp {{ mac_ssh_opts }} macos-service.sh "{{ target }}:/tmp/"
+    ssh -t {{ mac_ssh_opts }} "{{ target }}" "sudo bash /tmp/macos-service.sh uninstall; rm -f /tmp/macos-service.sh"
 
 # ─── access: ssh key for reaching a device without a password ────────────────
 

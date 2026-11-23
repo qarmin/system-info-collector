@@ -32,6 +32,15 @@
   left out and the live view shows a dismissible warning
 - The systemd unit and `session_caps` grant `CAP_NET_RAW`, and `ping-latency` is part of the default deploy metrics
 
+### macOS
+
+- `just install_mac user@host` builds on the Mac over ssh and installs a launchd daemon that starts on boot, restarts
+  on exit and is let through the macOS firewall; `just uninstall_mac` removes it
+- Ping works on macOS too, with an unprivileged ICMP socket; `gateway` is read from `route -n get default`
+- `--all-networks` keeps only hardware ports with a vendor MAC address (Ethernet, Wi-Fi, USB adapters) instead of
+  every utun, awdl, llw, anpi and Thunderbolt bridge interface, and labels them with their kind, port name and link
+  speed
+
 ### Web UI
 
 - The Full Width button became a **Layout** select with a new **Gallery** mode - charts keep roughly their normal
