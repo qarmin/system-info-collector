@@ -49,13 +49,22 @@ pub struct CollectSettings {
     /// Interval at which disk_io_worker samples the cumulative I/O counters.
     pub disk_io_interval_secs: f32,
     /// Interval at which ping_worker sends an echo request to every target.
-    #[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "ping is Linux only"))]
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "macos")),
+        expect(dead_code, reason = "ping is Linux and macOS only")
+    )]
     pub ping_interval_secs: f32,
     /// How long ping_worker waits for a reply before counting the request as lost.
-    #[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "ping is Linux only"))]
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "macos")),
+        expect(dead_code, reason = "ping is Linux and macOS only")
+    )]
     pub ping_timeout_secs: f32,
     /// Hosts or IPs to ping; `gateway` stands for the current default gateway.
-    #[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "ping is Linux only"))]
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "macos")),
+        expect(dead_code, reason = "ping is Linux and macOS only")
+    )]
     pub ping_targets: Vec<String>,
 
     pub convert: ConvertSettings,

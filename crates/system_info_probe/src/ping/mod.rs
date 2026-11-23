@@ -1,7 +1,7 @@
 //! ICMP echo latency and loss.  The blocking and tokio pingers share everything here and differ
 //! only in how they wait for the socket.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod icmp;
 
 use std::net::{IpAddr, Ipv4Addr};
@@ -95,16 +95,42 @@ pub fn parse_default_gateway(route_table: &str) -> Option<Ipv4Addr> {
         .map(|(_, gateway)| gateway)
 }
 
-/// From `/proc/net/route`, so `None` outside Linux.
+/// The `gateway:` line of `route -n get default`, as macOS prints it.
+pub fn parse_route_get_gateway(output: &str) -> Option<IpAddr> {
+    output
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("gateway:"))
+        .and_then(|gateway| gateway.trim().parse().ok())
+}
+
+#[cfg(target_os = "linux")]
 pub fn default_gateway() -> Option<IpAddr> {
     parse_default_gateway(&std::fs::read_to_string("/proc/net/route").ok()?).map(IpAddr::V4)
 }
 
+/// macOS has no `/proc/net/route`, and walking the routing socket by hand is far more code than
+/// one `route` run every few seconds.
+#[cfg(target_os = "macos")]
+pub fn default_gateway() -> Option<IpAddr> {
+    let output = std::process::Command::new("/sbin/route").args(["-n", "get", "default"]).output().ok()?;
+    parse_route_get_gateway(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub fn default_gateway() -> Option<IpAddr> {
+    None
+}
+
 /// IPv4 is preferred when a name has both, as most networks route it more reliably.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn prefer_ipv4(addresses: impl IntoIterator<Item = IpAddr>) -> Option<IpAddr> {
     let all: Vec<IpAddr> = addresses.into_iter().collect();
     all.iter().find(|a| a.is_ipv4()).or(all.first()).copied()
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn socket_error_hint(e: &std::io::Error) -> String {
+    format!("could not open an ICMP socket ({}).", e.kind())
 }
 
 #[cfg(target_os = "linux")]
@@ -137,6 +163,13 @@ mod tests {
         let table = format!("{HEADER}eth0\t00000000\t0101A8C0\t0001\t0\t0\t100\t00000000\t0\t0\t0\n");
         assert_eq!(parse_default_gateway(&table), None);
         assert_eq!(parse_default_gateway(HEADER), None);
+    }
+
+    #[test]
+    fn reads_gateway_from_macos_route_get() {
+        let output = "   route to: default\ndestination: default\n       mask: default\n    gateway: 192.168.10.1\n  interface: en0\n";
+        assert_eq!(parse_route_get_gateway(output), Some(IpAddr::V4(Ipv4Addr::new(192, 168, 10, 1))));
+        assert_eq!(parse_route_get_gateway("route: writing to routing socket: not in table\n"), None);
     }
 
     #[test]

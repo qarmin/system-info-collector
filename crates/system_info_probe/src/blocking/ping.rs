@@ -5,14 +5,14 @@ use std::time::{Duration, Instant};
 use socket2::Socket;
 
 use crate::error::{ProbeError, ProbeResult};
-use crate::ping::icmp::{self, Echoes, Family, SocketKind};
+use crate::ping::icmp::{self, Echoes, Family};
 use crate::ping::{PingTarget, default_gateway, prefer_ipv4, socket_error_hint};
 
 /// Sends echoes over one socket per address family and waits on both with `poll`.
 pub struct Pinger {
-    v4: (Socket, SocketKind),
+    v4: Socket,
     /// Opened on first use; `Err` keeps IPv6 targets reported as lost without retrying every time.
-    v6: Option<Result<(Socket, SocketKind), String>>,
+    v6: Option<Result<Socket, String>>,
     echoes: Echoes,
 }
 
@@ -41,7 +41,7 @@ impl Pinger {
         self.echoes.clear();
         for (index, address) in addresses.iter().enumerate() {
             let family = Family::of(*address);
-            let Some((socket, _)) = socket_for(&self.v4, &mut self.v6, family) else {
+            let Some(socket) = socket_for(&self.v4, &mut self.v6, family) else {
                 on_result(index, None);
                 continue;
             };
@@ -61,7 +61,7 @@ impl Pinger {
             let mut fds: Vec<libc::pollfd> = [Some(&self.v4), self.v6.as_ref().and_then(|v6| v6.as_ref().ok())]
                 .into_iter()
                 .flatten()
-                .map(|(socket, _)| libc::pollfd {
+                .map(|socket| libc::pollfd {
                     fd: socket.as_raw_fd(),
                     events: libc::POLLIN,
                     revents: 0,
@@ -73,14 +73,14 @@ impl Pinger {
                 continue;
             }
             for fd in fds.iter().filter(|fd| fd.revents & libc::POLLIN != 0) {
-                let (family, kind, socket) = if fd.fd == self.v4.0.as_raw_fd() {
-                    (Family::V4, self.v4.1, &self.v4.0)
-                } else if let Some(Ok((socket, kind))) = &self.v6 {
-                    (Family::V6, *kind, socket)
+                let (family, socket) = if fd.fd == self.v4.as_raw_fd() {
+                    (Family::V4, &self.v4)
+                } else if let Some(Ok(socket)) = &self.v6 {
+                    (Family::V6, socket)
                 } else {
                     continue;
                 };
-                icmp::drain(socket, family, kind, &mut self.echoes, &mut |index, rtt| on_result(index, Some(rtt)));
+                icmp::drain(socket, family, &mut self.echoes, &mut |index, rtt| on_result(index, Some(rtt)));
             }
         }
         for index in self.echoes.take_unanswered() {
@@ -93,11 +93,7 @@ impl Pinger {
     }
 }
 
-fn socket_for<'a>(
-    v4: &'a (Socket, SocketKind),
-    v6: &'a mut Option<Result<(Socket, SocketKind), String>>,
-    family: Family,
-) -> Option<&'a (Socket, SocketKind)> {
+fn socket_for<'a>(v4: &'a Socket, v6: &'a mut Option<Result<Socket, String>>, family: Family) -> Option<&'a Socket> {
     match family {
         Family::V4 => Some(v4),
         Family::V6 => v6

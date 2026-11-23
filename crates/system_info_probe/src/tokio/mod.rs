@@ -5,12 +5,12 @@
 //! file, which is what `tokio::fs` would cost.
 
 mod measure;
-#[cfg(all(target_os = "linux", feature = "ping"))]
+#[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "ping"))]
 mod ping;
 mod recorder;
 
 pub use measure::{measure_command, measure_pid};
-#[cfg(all(target_os = "linux", feature = "ping"))]
+#[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "ping"))]
 pub use ping::{AsyncPinger, resolve};
 pub use recorder::{AsyncRecorder, AsyncRecorderHandle};
 

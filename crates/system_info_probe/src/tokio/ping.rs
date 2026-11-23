@@ -6,21 +6,20 @@ use tokio::io::unix::AsyncFd;
 use tokio::time::Instant;
 
 use crate::error::{ProbeError, ProbeResult};
-use crate::ping::icmp::{self, Echoes, Family, SocketKind};
+use crate::ping::icmp::{self, Echoes, Family};
 use crate::ping::{PingTarget, default_gateway, prefer_ipv4, socket_error_hint};
 
 struct IcmpSocket {
     fd: AsyncFd<Socket>,
-    kind: SocketKind,
 }
 
 impl IcmpSocket {
     fn open(family: Family) -> std::io::Result<Self> {
-        let (socket, kind) = icmp::open(family)?;
+        let socket = icmp::open(family)?;
         socket.set_nonblocking(true)?;
         // SAFETY: the AsyncFd owns the socket, so its descriptor stays open as long as it is registered.
         let fd = unsafe { AsyncFd::register_with_interest(socket, tokio::io::Interest::READABLE) }?;
-        Ok(Self { fd, kind })
+        Ok(Self { fd })
     }
 }
 
@@ -85,12 +84,12 @@ impl AsyncPinger {
             tokio::select! {
                 ready = self.v4.fd.readable() => {
                     let Ok(mut guard) = ready else { break };
-                    icmp::drain(self.v4.fd.get_ref(), Family::V4, self.v4.kind, &mut self.echoes, &mut on_reply);
+                    icmp::drain(self.v4.fd.get_ref(), Family::V4, &mut self.echoes, &mut on_reply);
                     guard.clear_ready();
                 }
                 ready = readable(v6) => {
                     let (Ok(mut guard), Some(socket)) = (ready, v6) else { break };
-                    icmp::drain(socket.fd.get_ref(), Family::V6, socket.kind, &mut self.echoes, &mut on_reply);
+                    icmp::drain(socket.fd.get_ref(), Family::V6, &mut self.echoes, &mut on_reply);
                     guard.clear_ready();
                 }
                 () = tokio::time::sleep_until(deadline) => break,

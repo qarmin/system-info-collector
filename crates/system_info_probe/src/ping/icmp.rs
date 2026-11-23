@@ -32,21 +32,12 @@ impl Family {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SocketKind {
-    Datagram,
-    Raw,
-}
-
-pub fn open(family: Family) -> std::io::Result<(Socket, SocketKind)> {
+pub fn open(family: Family) -> std::io::Result<Socket> {
     let (domain, protocol) = match family {
         Family::V4 => (Domain::IPV4, Protocol::ICMPV4),
         Family::V6 => (Domain::IPV6, Protocol::ICMPV6),
     };
-    match Socket::new(domain, Type::DGRAM, Some(protocol)) {
-        Ok(socket) => Ok((socket, SocketKind::Datagram)),
-        Err(_) => Socket::new(domain, Type::RAW, Some(protocol)).map(|socket| (socket, SocketKind::Raw)),
-    }
+    Socket::new(domain, Type::DGRAM, Some(protocol)).or_else(|_| Socket::new(domain, Type::RAW, Some(protocol)))
 }
 
 pub fn destination(address: IpAddr) -> SockAddr {
@@ -71,10 +62,13 @@ pub fn encode_request(family: Family, sequence: u16, token: u64) -> [u8; PACKET_
     packet
 }
 
-/// Sequence number and token of an echo reply; raw IPv4 sockets deliver the IP header too.
-pub fn decode_reply(family: Family, kind: SocketKind, packet: &[u8]) -> Option<(u16, u64)> {
-    let icmp = match (family, kind) {
-        (Family::V4, SocketKind::Raw) => packet.get(usize::from(packet.first()? & 0x0f) * 4..)?,
+/// Sequence number and token of an echo reply.  IPv4 replies come with the IP header on raw
+/// sockets everywhere and on datagram sockets on macOS; an echo reply's first byte (type 0) can
+/// never look like an IPv4 version nibble, so the header is recognised rather than assumed.
+pub fn decode_reply(family: Family, packet: &[u8]) -> Option<(u16, u64)> {
+    let first = *packet.first()?;
+    let icmp = match family {
+        Family::V4 if first >> 4 == 4 => packet.get(usize::from(first & 0x0f) * 4..)?,
         _ => packet,
     };
     let expected = match family {
@@ -156,12 +150,12 @@ impl Echoes {
 }
 
 /// Reads every queued packet without blocking.
-pub fn drain(socket: &Socket, family: Family, kind: SocketKind, echoes: &mut Echoes, on_reply: &mut impl FnMut(usize, Duration)) {
+pub fn drain(socket: &Socket, family: Family, echoes: &mut Echoes, on_reply: &mut impl FnMut(usize, Duration)) {
     let mut buffer = [MaybeUninit::<u8>::uninit(); 128 + PACKET_LEN];
     while let Ok(length) = socket.recv_with_flags(&mut buffer, libc::MSG_DONTWAIT) {
         // SAFETY: recv initialized the first `length` bytes.
         let packet = unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), length) };
-        if let Some((sequence, token)) = decode_reply(family, kind, packet)
+        if let Some((sequence, token)) = decode_reply(family, packet)
             && let Some((index, rtt)) = echoes.receive(sequence, token, Instant::now())
         {
             on_reply(index, rtt);
@@ -184,16 +178,16 @@ mod tests {
     fn decodes_replies_from_datagram_and_raw_sockets() {
         let mut reply = encode_request(Family::V4, 9, 1234);
         reply[0] = ECHO_REPLY_V4;
-        assert_eq!(decode_reply(Family::V4, SocketKind::Datagram, &reply), Some((9, 1234)));
+        assert_eq!(decode_reply(Family::V4, &reply), Some((9, 1234)));
 
         let mut with_ip_header = vec![0x45u8];
         with_ip_header.extend_from_slice(&[0; 19]);
         with_ip_header.extend_from_slice(&reply);
-        assert_eq!(decode_reply(Family::V4, SocketKind::Raw, &with_ip_header), Some((9, 1234)));
+        assert_eq!(decode_reply(Family::V4, &with_ip_header), Some((9, 1234)));
 
         let request = encode_request(Family::V4, 9, 1234);
-        assert_eq!(decode_reply(Family::V4, SocketKind::Datagram, &request), None);
-        assert_eq!(decode_reply(Family::V4, SocketKind::Datagram, &reply[..10]), None);
+        assert_eq!(decode_reply(Family::V4, &request), None);
+        assert_eq!(decode_reply(Family::V4, &reply[..10]), None);
     }
 
     #[test]

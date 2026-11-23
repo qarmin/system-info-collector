@@ -9,7 +9,7 @@ use tokio::task::JoinSet;
 use crate::collector::discovery::{RuntimeDiscovery, discover_disks, discover_gpus, discover_interfaces};
 use crate::collector::settings::CollectSettings;
 use crate::collector::shared_state::SharedState;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::collector::workers::ping_worker;
 use crate::collector::workers::{disk_io_worker, file_writer, gpu_worker, network_worker, system_worker};
 
@@ -41,10 +41,10 @@ impl CollectorEngine {
         let disks = discover_disks(&settings.disk_mount_points, settings.all_disks, &settings.excluded_disks);
 
         let mut warnings = Vec::new();
-        #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]
+        #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), expect(unused_mut))]
         let mut ping_targets = Vec::new();
         if settings.collection_mode.iter().any(|m| m.is_ping()) {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             match ping_worker::check_permission() {
                 Ok(()) => {
                     ping_targets = settings
@@ -59,8 +59,8 @@ impl CollectorEngine {
                 }
                 Err(e) => warnings.push(e),
             }
-            #[cfg(not(target_os = "linux"))]
-            warnings.push("Ping metrics are only supported on Linux and were disabled.".to_string());
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            warnings.push("Ping metrics are only supported on Linux and macOS and were disabled.".to_string());
         }
         for warning in &warnings {
             warn!("{warning}");
@@ -155,7 +155,7 @@ impl CollectorEngine {
             ));
         }
 
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if !discovery.ping_targets.is_empty() {
             join_set.spawn(ping_worker::run(
                 Arc::clone(&self.settings),

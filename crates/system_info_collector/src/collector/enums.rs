@@ -41,10 +41,10 @@ pub enum SimpleDataCollectionMode {
     /// Write write throughput in MB/s for each tracked disk (requires --disk or --all-disks, Linux only).
     #[clap(name = "disk-write")]
     DISK_WRITE,
-    /// Write the average ICMP round-trip time in ms for each --ping-target (Linux only).
+    /// Write the average ICMP round-trip time in ms for each --ping-target (Linux and macOS).
     #[clap(name = "ping-latency")]
     PING_LATENCY,
-    /// Write the share of lost ICMP echo requests in % for each --ping-target (Linux only).
+    /// Write the share of lost ICMP echo requests in % for each --ping-target (Linux and macOS).
     #[clap(name = "ping-loss")]
     PING_LOSS,
 }
