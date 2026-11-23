@@ -477,17 +477,18 @@ full_install metrics=default_metrics disks=default_disks service_file="system-in
     sudo systemctl restart system-info-collector
     sudo systemctl status --no-pager system-info-collector
 
-# macOS has no disk activity counters and no supported GPU, so those metrics are left out.
-mac_metrics := "cpu-usage-total memory-used memory-available network-rx network-tx disk-used disk-available ping-latency"
+# macOS has no disk busy time and its GPU reports utilization only, so those metrics are left out.
+mac_metrics := "cpu-usage-total memory-used memory-available network-rx network-tx gpu-utilization disk-used disk-available disk-read disk-write ping-latency"
 # Extra ssh/scp/rsync options for the Mac, e.g. MAC_SSH_OPTS="-F $HOME/.ssh/other_config".
 mac_ssh_opts := env("MAC_SSH_OPTS", "")
 mac_build_dir := ".cache/system-info-collector-src"
 
 # The build runs on a Mac (cross-compiling needs Apple's SDK): on `target` itself, or on
 # `build_host` when the target account has no Rust toolchain. Asks for the sudo password on `target` once.
+# `ping_targets` can add e.g. the machine you watch the dashboard from, to see the link to it.
 [doc('Builds on a Mac over ssh and installs a launchd service on `target` (user@host) that starts on boot')]
 [group('deploy')]
-install_mac target build_host=target metrics=mac_metrics port="5998":
+install_mac target build_host=target metrics=mac_metrics port="5998" ping_targets="gateway 1.1.1.1 8.8.8.8":
     #!/usr/bin/env bash
     set -euo pipefail
     rsync -az --delete -e "ssh {{ mac_ssh_opts }}" --exclude target --exclude .git --exclude .idea --exclude tmp --exclude '/*.csv' --exclude '/*.html' ./ "{{ build_host }}:{{ mac_build_dir }}/"
@@ -496,7 +497,7 @@ install_mac target build_host=target metrics=mac_metrics port="5998":
     trap 'rm -rf "$staging"' EXIT
     scp {{ mac_ssh_opts }} "{{ build_host }}:{{ mac_build_dir }}/target/release/system_info_collector" "$staging/"
     scp {{ mac_ssh_opts }} "$staging/system_info_collector" macos-service.sh "{{ target }}:/tmp/"
-    ssh -t {{ mac_ssh_opts }} "{{ target }}" "sudo bash /tmp/macos-service.sh install /tmp/system_info_collector {{ port }} -m {{ metrics }} --all-networks --all-disks -c 1.0; rc=\$?; rm -f /tmp/macos-service.sh /tmp/system_info_collector; exit \$rc"
+    ssh -t {{ mac_ssh_opts }} "{{ target }}" "sudo bash /tmp/macos-service.sh install /tmp/system_info_collector {{ port }} -m {{ metrics }} --ping-target {{ ping_targets }} --all-networks --all-disks -c 1.0; rc=\$?; rm -f /tmp/macos-service.sh /tmp/system_info_collector; exit \$rc"
 
 [doc('Removes the launchd service installed by install_mac, keeping the collected data')]
 [group('deploy')]

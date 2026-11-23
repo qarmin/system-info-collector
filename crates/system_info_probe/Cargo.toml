@@ -34,10 +34,11 @@ gpu-nvidia = ["dep:nvml-wrapper"]
 gpu-amd = []
 gpu-intel = []
 gpu-vivante = []
+gpu-apple = ["sysinfo/gpu"]
 ping = ["dep:socket2"]
 tokio = ["dep:tokio"]
 serde = ["dep:serde"]
-full = ["disk", "network", "gpu-nvidia", "gpu-amd", "gpu-intel", "gpu-vivante", "ping", "tokio", "serde"]
+full = ["disk", "network", "gpu-nvidia", "gpu-amd", "gpu-intel", "gpu-vivante", "gpu-apple", "ping", "tokio", "serde"]
 
 [dev-dependencies]
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "time", "process", "sync"] }

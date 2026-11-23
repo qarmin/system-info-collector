@@ -17,7 +17,7 @@ system_info_report = { path = "../system_info_report", version = "0.8.0", defaul
 
 time = "0.3"
 ctrlc = { version = "3.5", features = ["termination"] }
-system_info_probe = { path = "../system_info_probe", version = "0.8.0", features = ["gpu-nvidia", "gpu-amd", "gpu-intel", "gpu-vivante", "ping", "tokio"] }
+system_info_probe = { path = "../system_info_probe", version = "0.8.0", features = ["gpu-nvidia", "gpu-amd", "gpu-intel", "gpu-vivante", "gpu-apple", "ping", "tokio"] }
 tokio = { version = "1.54", features = ["full"] }
 handsome_logger = "0.10"
 log = "0.4"

@@ -125,8 +125,8 @@ Pick metrics with `-m`. The default is `cpu-usage-total memory-used`.
 | `network-total` | MiB | Cumulative bytes since the interface came up |
 | `disk-used`, `disk-available` | GiB | Needs `--disk <mount>` or `--all-disks` |
 | `disk-busy` | % | iostat's `%util`. Linux only. On NVMe it reaches 100% long before the drive is saturated - read it next to the throughput columns |
-| `disk-read`, `disk-write` | MiB/s | Linux only |
-| `gpu-utilization`, `gpu-memory-used`, `gpu-temperature` | %, MiB, °C | NVIDIA via NVML, AMD and Intel via sysfs. Multiple GPUs supported |
+| `disk-read`, `disk-write` | MiB/s | Linux and macOS (the whole physical disk behind an APFS volume) |
+| `gpu-utilization`, `gpu-memory-used`, `gpu-temperature` | %, MiB, °C | NVIDIA via NVML, AMD and Intel via sysfs, Apple via IOKit (utilization only - its memory is the system's). Multiple GPUs supported |
 | `ping-latency` | ms | Average ICMP round trip per `--ping-target` within one row. Linux and macOS. Empty when nothing came back |
 | `ping-loss` | % | Share of echo requests with no reply within `--ping-timeout`. Linux and macOS |
 
@@ -303,7 +303,7 @@ sudo systemctl status system-info-collector
 ## OS support
 
 Linux is fully supported and gets the most detail, because several things are read straight from `/proc`. macOS works
-too, except for disk activity, GPUs and the `/proc`-based parts of process sessions; `--all-networks` keeps only the
+too, except for disk busy time, GPU memory and temperature and the `/proc`-based parts of process sessions; `--all-networks` keeps only the
 hardware ports with a vendor MAC address (Ethernet, Wi-Fi, USB adapters), not the dozens of tunnel, AirDrop and
 Thunderbolt bridge interfaces macOS creates. On Windows per-process CPU and memory
 are not collected; everything else works.

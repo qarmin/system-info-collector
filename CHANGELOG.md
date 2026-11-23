@@ -37,6 +37,11 @@
 - `just install_mac user@host` builds on the Mac over ssh and installs a launchd daemon that starts on boot, restarts
   on exit and is let through the macOS firewall; `just uninstall_mac` removes it
 - Ping works on macOS too, with an unprivileged ICMP socket; `gateway` is read from `route -n get default`
+- `disk-read` and `disk-write` on macOS, from IOKit's block storage statistics; `disk-busy` stays Linux only and is
+  written as -1 there instead of 0
+- Apple GPU utilization (`gpu-utilization`), behind the new `gpu-apple` feature of `system_info_probe`
+- Two pingers created at once in one process no longer take each other's replies on macOS, where datagram ICMP
+  sockets see every reply on the machine
 - `--all-networks` keeps only hardware ports with a vendor MAC address (Ethernet, Wi-Fi, USB adapters) instead of
   every utun, awdl, llw, anpi and Thunderbolt bridge interface, and labels them with their kind, port name and link
   speed
