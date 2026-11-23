@@ -102,12 +102,16 @@ pub struct Echoes {
 }
 
 impl Echoes {
+    /// macOS datagram ICMP sockets see every reply on the machine and its clock moves in whole
+    /// microseconds, so the counter keeps two pingers created at once in one process apart.
     pub fn new() -> Self {
+        static CREATED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos() as u64);
+        let instance = CREATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self {
-            token: nanos ^ (u64::from(std::process::id()) << 32) ^ 0x9e37_79b9_7f4a_7c15,
+            token: nanos ^ (u64::from(std::process::id()) << 32) ^ instance.wrapping_mul(0x9e37_79b9_7f4a_7c15),
             next_sequence: 0,
             pending: HashMap::new(),
         }
@@ -188,6 +192,11 @@ mod tests {
         let request = encode_request(Family::V4, 9, 1234);
         assert_eq!(decode_reply(Family::V4, &request), None);
         assert_eq!(decode_reply(Family::V4, &reply[..10]), None);
+    }
+
+    #[test]
+    fn pingers_created_together_have_their_own_tokens() {
+        assert_ne!(Echoes::new().token(), Echoes::new().token());
     }
 
     #[test]
