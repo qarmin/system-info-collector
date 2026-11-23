@@ -154,7 +154,7 @@ impl Tick {
             mine.space = theirs.space.or(mine.space);
             mine.io = match (mine.io, theirs.io) {
                 (Some(x), Some(y)) => Some(DiskIoRates {
-                    busy_percent: weighted(x.busy_percent, a, y.busy_percent, b),
+                    busy_percent: x.busy_percent.zip(y.busy_percent).map(|(x, y)| weighted(x, a, y, b)).or(y.busy_percent),
                     read_bytes_per_sec: weighted(x.read_bytes_per_sec, a, y.read_bytes_per_sec, b),
                     write_bytes_per_sec: weighted(x.write_bytes_per_sec, a, y.write_bytes_per_sec, b),
                 }),

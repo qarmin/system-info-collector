@@ -34,8 +34,8 @@ pub struct NetworkInterfaceSnapshot {
 /// `iostat` uses.  Indexed by `DiscoveredDisk::disk_index`.
 #[derive(Debug, Clone, Default)]
 pub struct DiskIoSnapshot {
-    /// Share of wall time the device had at least one request in flight (iostat %util).
-    pub busy_pct: f64,
+    /// Share of wall time the device had at least one request in flight (iostat %util); Linux only.
+    pub busy_pct: Option<f64>,
     pub read_mb_per_sec: f64,
     pub write_mb_per_sec: f64,
 }

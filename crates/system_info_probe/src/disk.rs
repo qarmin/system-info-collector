@@ -1,7 +1,7 @@
 //! Filesystem space and block-device I/O.
 //!
-//! I/O counters come from `/proc/diskstats`, the source `iostat` reads, so they exist on Linux
-//! only; elsewhere the I/O figures are `None`.
+//! I/O counters come from `/proc/diskstats` on Linux, the source `iostat` reads, and from IOKit's
+//! block storage driver statistics on macOS, which have no busy time; elsewhere they are `None`.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -195,28 +195,18 @@ pub fn select(filesystems: &[Filesystem], query: &DiskQuery) -> (Vec<TrackedDisk
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DiskCounters {
-    pub read_sectors: u64,
-    pub write_sectors: u64,
+    pub read_bytes: u64,
+    pub written_bytes: u64,
     /// Wall-clock milliseconds with at least one request in flight (`io_ticks`), the basis of
-    /// iostat's %util.
-    pub busy_ms: u64,
-}
-
-impl DiskCounters {
-    pub fn read_bytes(&self) -> u64 {
-        self.read_sectors * SECTOR_BYTES
-    }
-
-    pub fn written_bytes(&self) -> u64 {
-        self.write_sectors * SECTOR_BYTES
-    }
+    /// iostat's %util; Linux only.
+    pub busy_ms: Option<u64>,
 }
 
 /// Busy share and throughput of one device over an interval, as iostat derives them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DiskIoRates {
-    pub busy_percent: f64,
+    pub busy_percent: Option<f64>,
     pub read_bytes_per_sec: f64,
     pub write_bytes_per_sec: f64,
 }
@@ -227,24 +217,46 @@ impl DiskIoRates {
             return None;
         }
         // io_ticks can drift a millisecond or two past the window - clamped, not reported above 100%.
-        let busy_percent = (later.busy_ms.saturating_sub(earlier.busy_ms) as f64 / (elapsed_secs * 1000.0) * 100.0).clamp(0.0, 100.0);
+        let busy_percent = earlier
+            .busy_ms
+            .zip(later.busy_ms)
+            .map(|(before, now)| (now.saturating_sub(before) as f64 / (elapsed_secs * 1000.0) * 100.0).clamp(0.0, 100.0));
         Some(Self {
             busy_percent,
-            read_bytes_per_sec: later.read_bytes().saturating_sub(earlier.read_bytes()) as f64 / elapsed_secs,
-            write_bytes_per_sec: later.written_bytes().saturating_sub(earlier.written_bytes()) as f64 / elapsed_secs,
+            read_bytes_per_sec: later.read_bytes.saturating_sub(earlier.read_bytes) as f64 / elapsed_secs,
+            write_bytes_per_sec: later.written_bytes.saturating_sub(earlier.written_bytes) as f64 / elapsed_secs,
         })
     }
 }
 
-/// Counters for every block device, keyed by kernel device name (`nvme0n1p6`, `dm-0`, ...).
+/// Counters for every block device, keyed by kernel device name (`nvme0n1p6`, `dm-0`, ...) on
+/// Linux and by volume name (`Macintosh HD`) on macOS.
 pub fn read_counters() -> HashMap<String, DiskCounters> {
     let mut counters = HashMap::new();
-    if cfg!(target_os = "linux")
-        && let Ok(content) = std::fs::read_to_string("/proc/diskstats")
-    {
+    #[cfg(target_os = "linux")]
+    if let Ok(content) = std::fs::read_to_string("/proc/diskstats") {
         parse_counters_into(&content, &mut counters);
     }
+    #[cfg(target_os = "macos")]
+    if let Ok(disks) = sysinfo::Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing().with_io_usage()) {
+        macos_counters_into(&disks, &mut counters);
+    }
     counters
+}
+
+/// The system and data volumes of one APFS container share a name and report the same physical
+/// disk's statistics, so one entry per name counts that disk once.
+#[cfg(target_os = "macos")]
+fn macos_counters_into(disks: &sysinfo::Disks, counters: &mut HashMap<String, DiskCounters>) {
+    counters.clear();
+    for disk in disks {
+        let usage = disk.usage();
+        counters.entry(disk.name().to_string_lossy().into_owned()).or_insert(DiskCounters {
+            read_bytes: usage.total_read_bytes,
+            written_bytes: usage.total_written_bytes,
+            busy_ms: None,
+        });
+    }
 }
 
 /// Field layout per line: `major minor name reads rd_merged rd_sectors rd_ms writes wr_merged
@@ -264,9 +276,9 @@ pub fn parse_counters_into(content: &str, counters: &mut HashMap<String, DiskCou
         }
         let parsed = (|| {
             Some(DiskCounters {
-                read_sectors: fields[5].parse().ok()?,
-                write_sectors: fields[9].parse().ok()?,
-                busy_ms: fields[12].parse().ok()?,
+                read_bytes: fields[5].parse::<u64>().ok()? * SECTOR_BYTES,
+                written_bytes: fields[9].parse::<u64>().ok()? * SECTOR_BYTES,
+                busy_ms: Some(fields[12].parse().ok()?),
             })
         })();
         if let Some(parsed) = parsed {
@@ -467,6 +479,8 @@ pub struct DiskSampler {
     counters: HashMap<String, DiskCounters>,
     #[cfg(target_os = "linux")]
     content: String,
+    #[cfg(target_os = "macos")]
+    volumes: Option<sysinfo::Disks>,
 }
 
 impl DiskSampler {
@@ -477,6 +491,8 @@ impl DiskSampler {
             counters: HashMap::new(),
             #[cfg(target_os = "linux")]
             content: String::new(),
+            #[cfg(target_os = "macos")]
+            volumes: None,
         }
     }
 
@@ -494,6 +510,8 @@ impl DiskSampler {
         let counters = if self.metrics.io() && self.disks.iter().any(|d| d.stat_name.is_some()) {
             #[cfg(target_os = "linux")]
             self.read_diskstats();
+            #[cfg(target_os = "macos")]
+            self.read_volume_statistics();
             self.disks
                 .iter()
                 .map(|d| d.stat_name.as_ref().and_then(|name| self.counters.get(name).copied()))
@@ -502,6 +520,18 @@ impl DiskSampler {
             vec![None; self.disks.len()]
         };
         DiskSample { taken_at, space, counters }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn read_volume_statistics(&mut self) {
+        let io_usage = sysinfo::DiskRefreshKind::nothing().with_io_usage();
+        match &mut self.volumes {
+            Some(volumes) => volumes.refresh_specifics(false, io_usage),
+            None => self.volumes = sysinfo::Disks::new_with_refreshed_list_specifics(io_usage).ok(),
+        }
+        if let Some(volumes) = &self.volumes {
+            macos_counters_into(volumes, &mut self.counters);
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -543,26 +573,38 @@ mod tests {
         let mut counters = HashMap::new();
         parse_counters_into(content, &mut counters);
         assert_eq!(counters.len(), 2);
-        assert_eq!(counters["nvme0n1p6"].read_sectors, 17_962_490);
-        assert_eq!(counters["nvme0n1p6"].write_sectors, 31_786_800);
-        assert_eq!(counters["nvme0n1p6"].busy_ms, 156_055);
+        assert_eq!(counters["nvme0n1p6"].read_bytes, 17_962_490 * 512);
+        assert_eq!(counters["nvme0n1p6"].written_bytes, 31_786_800 * 512);
+        assert_eq!(counters["nvme0n1p6"].busy_ms, Some(156_055));
         assert!(!counters.contains_key("sda1"));
     }
 
     #[test]
     fn derives_rates_and_clamps_busy() {
-        let earlier = DiskCounters::default();
+        let earlier = DiskCounters {
+            busy_ms: Some(0),
+            ..DiskCounters::default()
+        };
         let later = DiskCounters {
-            read_sectors: 2048,
-            write_sectors: 4096,
-            busy_ms: 500,
+            read_bytes: 2048 * 512,
+            written_bytes: 4096 * 512,
+            busy_ms: Some(500),
         };
         let rates = DiskIoRates::between(earlier, later, 2.0).expect("positive window");
-        assert!((rates.busy_percent - 25.0).abs() < 1e-9);
+        assert!((rates.busy_percent.expect("both have busy time") - 25.0).abs() < 1e-9);
         assert!((rates.read_bytes_per_sec - 524_288.0).abs() < 1e-9);
         assert!((rates.write_bytes_per_sec - 1_048_576.0).abs() < 1e-9);
-        let over = DiskCounters { busy_ms: 1100, ..earlier };
-        assert!((DiskIoRates::between(earlier, over, 1.0).expect("positive window").busy_percent - 100.0).abs() < 1e-9);
+        let over = DiskCounters {
+            busy_ms: Some(1100),
+            ..earlier
+        };
+        let clamped = DiskIoRates::between(earlier, over, 1.0).expect("positive window").busy_percent;
+        assert!((clamped.expect("both have busy time") - 100.0).abs() < 1e-9);
+        let without_busy = DiskCounters { busy_ms: None, ..later };
+        assert_eq!(
+            DiskIoRates::between(earlier, without_busy, 2.0).expect("positive window").busy_percent,
+            None
+        );
     }
 
     #[test]

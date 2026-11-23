@@ -213,7 +213,7 @@ pub async fn run<F>(
                 // Disk I/O modes expand to one column per tracked disk, fed by disk_io_worker.
                 SimpleDataCollectionMode::DISK_BUSY => {
                     for snap in &disk_io_snaps {
-                        row.push(snap.as_ref().map_or("-1".to_string(), |d| fmt_f64(d.busy_pct)));
+                        row.push(snap.as_ref().and_then(|d| d.busy_pct).map_or("-1".to_string(), fmt_f64));
                     }
                 }
                 SimpleDataCollectionMode::DISK_READ => {

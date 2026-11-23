@@ -231,7 +231,7 @@ pub fn series(recording: &Recording, options: SeriesOptions) -> Vec<Series> {
             Unit::Percent,
             &format!("{name}.busy"),
             label.clone(),
-            per_tick(&|t| at(t)?.io.map(|io| io.busy_percent)),
+            per_tick(&|t| at(t)?.io?.busy_percent),
         ));
         out.push(Series::new(
             SeriesKind::DiskIo,

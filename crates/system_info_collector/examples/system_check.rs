@@ -59,9 +59,9 @@ fn main() {
     for (disk, rates) in disks.disks().iter().zip(after.io_since(&before)) {
         match rates {
             Some(r) => println!(
-                "{:<30} busy {:>5.1}%  read {:>7.2} MB/s  write {:>7.2} MB/s",
+                "{:<30} busy {:>6}  read {:>7.2} MB/s  write {:>7.2} MB/s",
                 disk.filesystem.mount_point,
-                r.busy_percent,
+                r.busy_percent.map_or_else(|| "-".to_string(), |busy| format!("{busy:.1}%")),
                 r.read_bytes_per_sec / MIB,
                 r.write_bytes_per_sec / MIB
             ),

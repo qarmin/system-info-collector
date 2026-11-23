@@ -747,8 +747,8 @@ fn device_deltas(current: &HashMap<String, DiskCounters>, previous: &HashMap<Str
     let mut out = Vec::new();
     for (name, counters) in current {
         let Some(before) = previous.get(name) else { continue };
-        let read = counters.read_sectors.saturating_sub(before.read_sectors) * 512;
-        let written = counters.write_sectors.saturating_sub(before.write_sectors) * 512;
+        let read = counters.read_bytes.saturating_sub(before.read_bytes);
+        let written = counters.written_bytes.saturating_sub(before.written_bytes);
         if read > 0 || written > 0 {
             out.push((name.clone(), read, written));
         }
@@ -855,9 +855,9 @@ mod tests {
         let names = ["nvme0n1", "nvme0n1p3", "quiet0"];
         let previous: HashMap<String, DiskCounters> = names.into_iter().map(|name| (name.to_string(), DiskCounters::default())).collect();
         let busy = DiskCounters {
-            read_sectors: 2048,
-            write_sectors: 4096,
-            busy_ms: 0,
+            read_bytes: 2048 * 512,
+            written_bytes: 4096 * 512,
+            busy_ms: Some(0),
         };
         let mut current: HashMap<String, DiskCounters> = ["nvme0n1", "nvme0n1p3"].into_iter().map(|name| (name.to_string(), busy)).collect();
         current.insert("quiet0".to_string(), DiskCounters::default());
