@@ -243,6 +243,23 @@
             box-shadow: 0 2px 4px rgba(0,0,0,0.5);
             padding: 20px;
         }
+        .chart-title {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+        }
+        .fit-toggle {
+            font-size: 0.7em;
+            font-weight: normal;
+            padding: 4px 8px;
+            background-color: #444;
+            color: #e0e0e0;
+        }
+        .fit-toggle.fitted {
+            background-color: #1976d2;
+            color: #fff;
+        }
         .table-scroll {
             max-height: 600px;
             overflow-y: auto;
@@ -266,6 +283,9 @@
             </label>
             <label style="margin-left:8px;" title="Full width always spans the whole screen, so the size does not apply there">Chart size:
                 <select id="chartScaleSelect" onchange="setChartScale(Number(this.value))"></select>
+            </label>
+            <label style="margin-left:8px;" title="Y axis covers only the range the data actually uses instead of the full 0-100% / 0-total scale. Each chart can override this with its own button; changing it here resets those overrides.">
+                <input type="checkbox" id="fitYAxis" onchange="setFitAll(this.checked)"> Fit Y axis to data
             </label>
             <button id="recordBtn" onclick="showRecordPanel()" style="margin-left:8px;">Record processes</button>
             <button id="exportBtn" onclick="showExportPanel()" style="margin-left:8px;">Export</button>
@@ -544,21 +564,21 @@
     </div>
 
     <script>
+        // [label, range seconds, default redraw seconds] - each range remembers its own redraw interval.
         const RANGES = [
-            ['Last 30 seconds', 30],
-            ['Last 1 minute', 60],
-            ['Last 5 minutes', 300],
-            ['Last 15 minutes', 900],
-            ['Last 30 minutes', 1800],
-            ['Last 1 hour', 3600],
-            ['Last 2 hours', 7200],
-            ['Last 6 hours', 21600],
-            ['Last 12 hours', 43200],
-            ['Last 1 day', 86400],
+            ['Last 30 seconds', 30, 5],
+            ['Last 1 minute', 60, 5],
+            ['Last 5 minutes', 300, 5],
+            ['Last 15 minutes', 900, 5],
+            ['Last 30 minutes', 1800, 10],
+            ['Last 1 hour', 3600, 30],
+            ['Last 2 hours', 7200, 60],
+            ['Last 6 hours', 21600, 300],
+            ['Last 12 hours', 43200, 300],
+            ['Last 1 day', 86400, 300],
         ];
         const DEFAULT_RANGE_SECONDS = 300;
-        const REDRAW_INTERVALS = [1, 2, 5, 10, 30, 60];
-        const DEFAULT_REDRAW_SECONDS = 5;
+        const REDRAW_INTERVALS = [1, 2, 5, 10, 30, 60, 120, 300];
         const TABLE_MAX_ROWS = 1000;
         const LAYOUTS = ['normal', 'full-width', 'gallery'];
         const CHART_SCALES = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -571,7 +591,11 @@
         const state = {
             data: [],
             rangeSeconds: DEFAULT_RANGE_SECONDS,
-            redrawSeconds: DEFAULT_REDRAW_SECONDS,
+            /// Range seconds → redraw seconds chosen by the user for that range.
+            redrawByRange: {},
+            fitYAxis: false,
+            /// Chart key → fit flag differing from the global `fitYAxis`.
+            fitOverrides: {},
             totalCount: 0,
             maxBufferSize: 0,
             showTable: false,
@@ -598,7 +622,9 @@
             try {
                 localStorage.setItem(UI_STATE_KEY, JSON.stringify({
                     rangeSeconds: state.rangeSeconds,
-                    redrawSeconds: state.redrawSeconds,
+                    redrawByRange: state.redrawByRange,
+                    fitYAxis: state.fitYAxis,
+                    fitOverrides: state.fitOverrides,
                     showTable: state.showTable,
                     layout: state.layout,
                     chartScale: state.chartScale,
@@ -619,7 +645,18 @@
             if (!saved) return;
 
             if (RANGES.some(([, seconds]) => seconds === saved.rangeSeconds)) state.rangeSeconds = saved.rangeSeconds;
-            if (REDRAW_INTERVALS.includes(saved.redrawSeconds)) state.redrawSeconds = saved.redrawSeconds;
+            if (saved.redrawByRange && typeof saved.redrawByRange === 'object') {
+                for (const [, range] of RANGES) {
+                    const seconds = saved.redrawByRange[range];
+                    if (allowedRedraws(range).includes(seconds)) state.redrawByRange[range] = seconds;
+                }
+            }
+            state.fitYAxis = !!saved.fitYAxis;
+            if (saved.fitOverrides && typeof saved.fitOverrides === 'object') {
+                for (const [key, fit] of Object.entries(saved.fitOverrides)) {
+                    if (typeof fit === 'boolean') state.fitOverrides[key] = fit;
+                }
+            }
             state.showTable = !!saved.showTable;
             if (LAYOUTS.includes(saved.layout)) state.layout = saved.layout;
             else if (saved.fullWidth) state.layout = 'full-width';
@@ -903,7 +940,95 @@
                 pendingUpdate = null;
                 for (const chart of Object.values(charts)) chart.update('none');
                 updateStats();
-            }, state.redrawSeconds * 1000);
+            }, currentRedrawSeconds() * 1000);
+        }
+
+        function rescheduleRender() {
+            if (!pendingUpdate) return;
+            clearTimeout(pendingUpdate);
+            pendingUpdate = null;
+            scheduleRender();
+        }
+
+        // Redrawing as often as the range is long would never show a settled chart.
+        const allowedRedraws = range => REDRAW_INTERVALS.filter(seconds => seconds < range);
+
+        function currentRedrawSeconds() {
+            const range = state.rangeSeconds;
+            return state.redrawByRange[range] ?? RANGES.find(([, seconds]) => seconds === range)[2];
+        }
+
+        const formatRedraw = seconds => seconds >= 60 ? `${seconds / 60} min` : `${seconds} s`;
+
+        function renderRedrawOptions() {
+            const current = currentRedrawSeconds();
+            document.getElementById('redrawInterval').innerHTML = allowedRedraws(state.rangeSeconds)
+                .map(s => `<option value="${s}"${s === current ? ' selected' : ''}>${formatRedraw(s)}</option>`)
+                .join('');
+        }
+
+        // ── Y axis fitting ────────────────────────────────────────────────────
+
+        const isFitted = spec => !spec.autoScaled && (state.fitOverrides[spec.key] ?? state.fitYAxis);
+
+        function applyYBounds(spec, yScale) {
+            const fitted = isFitted(spec);
+            yScale.min = fitted ? undefined : spec.yMin;
+            yScale.max = fitted ? undefined : spec.yMax;
+        }
+
+        function updateFitButton(spec) {
+            const button = document.querySelector(`#${spec.container} .fit-toggle`);
+            if (!button) return;
+            const fitted = isFitted(spec);
+            button.textContent = fitted ? 'Fit to data' : 'Full range';
+            button.classList.toggle('fitted', fitted);
+            button.title = fitted
+                ? 'Y axis covers only the range the data uses - click to show the full range'
+                : 'Y axis shows the full range - click to fit it to the data';
+        }
+
+        function ensureFitButton(spec) {
+            if (spec.autoScaled) return;
+            const container = document.getElementById(spec.container);
+            if (!container.querySelector('.fit-toggle')) {
+                const title = container.querySelector('h3');
+                title.classList.add('chart-title');
+                const button = document.createElement('button');
+                button.className = 'fit-toggle';
+                button.onclick = () => toggleChartFit(spec.key);
+                title.append(button);
+            }
+            updateFitButton(spec);
+        }
+
+        function refreshFit(spec) {
+            const chart = charts[spec.key];
+            if (chart) {
+                applyYBounds(spec, chart.options.scales.y);
+                chart.update('none');
+            }
+            updateFitButton(spec);
+        }
+
+        function toggleChartFit(key) {
+            const spec = chartSpecs.find(s => s.key === key);
+            if (!spec) return;
+            const fit = !isFitted(spec);
+            if (fit === state.fitYAxis) {
+                delete state.fitOverrides[key];
+            } else {
+                state.fitOverrides[key] = fit;
+            }
+            saveUiState();
+            refreshFit(spec);
+        }
+
+        function setFitAll(fit) {
+            state.fitYAxis = fit;
+            state.fitOverrides = {};
+            saveUiState();
+            chartSpecs.forEach(refreshFit);
         }
 
         // ── Chart definitions ─────────────────────────────────────────────────
@@ -1072,13 +1197,13 @@
                 { key: 'gpuVram', container: 'gpuVramChartContainer', canvas: 'gpuVramChart', yTitle: 'VRAM [MB]', yMin: 0, yMax: gpuVramMax || undefined, datasets: gpuDatasets(isGpuVram, 270) },
                 { key: 'gpuTemp', container: 'gpuTempChartContainer', canvas: 'gpuTempChart', yTitle: 'Temperature [°C]', yMin: 0, datasets: gpuDatasets(isGpuTemp, 0) },
                 { key: 'swap', container: 'swapChartContainer', canvas: 'swapChart', yTitle: 'Swap [MB]', yMin: 0, yMax: metadata?.system_info?.total_swap_mb || undefined, datasets: basicDatasets(isSwap, 45) },
-                { key: 'network', container: 'networkChartContainer', canvas: 'networkChart', yTitle: 'Network [MB/s]', yMin: 0, datasets: basicDatasets(isNet, 180) },
+                { key: 'network', container: 'networkChartContainer', canvas: 'networkChart', yTitle: 'Network [MB/s]', yMin: 0, autoScaled: true, datasets: basicDatasets(isNet, 180) },
                 { key: 'networkTotal', container: 'networkTotalChartContainer', canvas: 'networkTotalChart', yTitle: 'Network Total [MB]', yMin: 0, datasets: basicDatasets(isNetTotal, 200) },
                 { key: 'diskUsed', container: 'diskUsedChartContainer', canvas: 'diskUsedChart', yTitle: 'Used [GB]', yMin: 0, datasets: basicDatasets(isDiskUsed, 270) },
                 { key: 'diskAvail', container: 'diskAvailChartContainer', canvas: 'diskAvailChart', yTitle: 'Available [GB]', yMin: 0, datasets: basicDatasets(isDiskAvail, 190) },
                 { key: 'diskBusy', container: 'diskBusyChartContainer', canvas: 'diskBusyChart', yTitle: 'Disk Busy [%]', yMin: 0, yMax: 100, datasets: basicDatasets(isDiskBusy, 15) },
-                { key: 'diskIo', container: 'diskIoChartContainer', canvas: 'diskIoChart', yTitle: 'Disk I/O [MB/s]', yMin: 0, datasets: basicDatasets(isDiskIo, 320) },
-                { key: 'pingLatency', container: 'pingLatencyChartContainer', canvas: 'pingLatencyChart', yTitle: 'RTT [ms]', yMin: 0, datasets: basicDatasets(isPingLatency, 320) },
+                { key: 'diskIo', container: 'diskIoChartContainer', canvas: 'diskIoChart', yTitle: 'Disk I/O [MB/s]', yMin: 0, autoScaled: true, datasets: basicDatasets(isDiskIo, 320) },
+                { key: 'pingLatency', container: 'pingLatencyChartContainer', canvas: 'pingLatencyChart', yTitle: 'RTT [ms]', yMin: 0, autoScaled: true, datasets: basicDatasets(isPingLatency, 320) },
                 { key: 'pingLoss', container: 'pingLossChartContainer', canvas: 'pingLossChart', yTitle: 'Loss [%]', yMin: 0, yMax: 100, datasets: basicDatasets(isPingLoss, 320) },
             ];
         }
@@ -1099,7 +1224,7 @@
                 backgroundColor: '#23272a',
                 color: '#e0e0e0',
                 scales: {
-                    y: { min: spec.yMin, max: spec.yMax, title: { display: true, text: spec.yTitle, color: '#e0e0e0' }, grid: { color: '#333' }, ticks: { color: '#e0e0e0' } },
+                    y: { title: { display: true, text: spec.yTitle, color: '#e0e0e0' }, grid: { color: '#333' }, ticks: { color: '#e0e0e0' } },
                     x: { ticks: { maxTicksLimit: 10, color: '#e0e0e0' }, grid: { color: '#333' } }
                 }
             };
@@ -1139,11 +1264,14 @@
                 _extract: d.extract,
             }));
 
+            const options = chartOptions(spec);
+            applyYBounds(spec, options.scales.y);
             charts[spec.key] = new Chart(document.getElementById(spec.canvas).getContext('2d'), {
                 type: 'line',
                 data: { labels, datasets: chartDatasets },
-                options: chartOptions(spec),
+                options,
             });
+            ensureFitButton(spec);
         }
 
         /// A chart is only created when it has data, so a metric that starts
@@ -1720,17 +1848,18 @@
                 state.rangeSeconds = parseInt(rangeSelect.value, 10);
                 saveUiState();
                 updateBufferHint();
+                renderRedrawOptions();
+                rescheduleRender();
                 reloadSnapshot();
             });
             updateBufferHint();
 
             const redrawSelect = document.getElementById('redrawInterval');
-            redrawSelect.innerHTML = REDRAW_INTERVALS
-                .map(s => `<option value="${s}"${s === state.redrawSeconds ? ' selected' : ''}>${s} s</option>`)
-                .join('');
+            renderRedrawOptions();
             redrawSelect.addEventListener('change', () => {
-                state.redrawSeconds = parseInt(redrawSelect.value, 10);
+                state.redrawByRange[state.rangeSeconds] = parseInt(redrawSelect.value, 10);
                 saveUiState();
+                rescheduleRender();
             });
 
             document.getElementById('liveUpdates').addEventListener('change', function () {
@@ -1750,6 +1879,7 @@
             applyChartScale();
             applySystemInfoHidden(loadSystemInfoHidden());
             document.getElementById('showTable').checked = state.showTable;
+            document.getElementById('fitYAxis').checked = state.fitYAxis;
 
             await loadMetadata();
 
