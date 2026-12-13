@@ -13,23 +13,22 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-system_info_collector_core = { path = "../system_info_collector_core", version = "0.8.0", features = ["clap"] }
+system_info_report = { path = "../system_info_report", version = "0.8.0", default-features = false, features = ["html"] }
 
 time = "0.3"
 ctrlc = { version = "3.5", features = ["termination"] }
-sysinfo = { version ="0.39", default-features = false, features = ["component", "network", "system"] }
-tokio = { version = "1.53", features = ["full"] }
-handsome_logger = "0.9"
+system_info_probe = { path = "../system_info_probe", version = "0.8.0", features = ["gpu-nvidia", "gpu-amd", "gpu-intel", "gpu-vivante", "gpu-apple", "ping", "tokio"] }
+tokio = { version = "1.54", features = ["full"] }
+handsome_logger = "0.10"
 log = "0.4"
 serde = { version = "1.0", features = ["derive"] }
 open = "5.4"
-plotly = "0.14"
 anyhow = "1.0"
-chrono = { version = "0.4.45", features = ["serde"] }
+chrono = { version = "0.4.46", features = ["serde"] }
 humansize = "2.1.3"
 clap = { version = "4.6", features = ["derive"] }
-regex = "1.13.1"
 os_info = "3.15.0"
 axum = { version = "0.8", features = ["ws"] }
 serde_json = "1.0"
-zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+strum = { version = "0.28", features = ["derive"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

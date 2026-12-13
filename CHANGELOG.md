@@ -1,3 +1,57 @@
+## Version 0.8.0 - ??.??.????r
+
+### Libraries and benchmarking - new
+
+- `system_info_probe`: sampling of processes, CPU, memory, disks, network, GPUs and ping as a library, blocking or on
+  tokio - process trees and patterns follow processes started later, and tree CPU includes reaped children
+- `system_info_report`: summaries, tables, CSV/JSON export, SVG and HTML charts, and benchmarks over repeated runs
+- `system_info_bench`: a small tool to measure a command, a running process, or a matrix of variants from a TOML file,
+  with numbers read from the program's output by regex
+
+### Collecting
+
+- Charts leave a gap where a value could not be read instead of dropping to -1
+- `-e` tracks every matching process, summed, instead of only the one with the shortest command line; the collector
+  and the processes that started it are no longer matched by their own arguments
+- GPU figures a driver does not expose (memory of Intel iGPUs, unreadable RC6) are written as -1 instead of 0
+- Pings record each reply as it arrives, so an unreachable target no longer delays the others
+- Process sessions attribute I/O in the first sample instead of folding it into the starting totals, and read 44%
+  less from `/proc`
+- Fewer reads overall: watched processes are re-read only when they match, disk space is read only for tracked disks
+  and network counters only for tracked interfaces
+- Smaller CSV files (about 12% on a busy machine, more on an idle one): per-core CPU is written in whole percent and
+  compacted per core, machine memory and swap in whole MB; older files still load
+
+### Ping - new
+
+- New `ping-latency` (ms) and `ping-loss` (%) metrics, each with its own chart in the report and the live view
+- Pings `gateway`, `1.1.1.1` and `8.8.8.8` by default, `--ping-target` replaces the list; `gateway` follows the
+  current default route
+- `--ping-interval` (0.5 s) and `--ping-timeout` (2.0 s)
+- Uses an unprivileged ICMP socket when allowed, a raw one otherwise; when neither can be opened the ping columns are
+  left out and the live view shows a dismissible warning
+- The systemd unit and `session_caps` grant `CAP_NET_RAW`, and `ping-latency` is part of the default deploy metrics
+
+### macOS
+
+- `just install_mac user@host` builds on the Mac over ssh and installs a launchd daemon that starts on boot, restarts
+  on exit and is let through the macOS firewall; `just uninstall_mac` removes it
+- Ping works on macOS too, with an unprivileged ICMP socket; `gateway` is read from `route -n get default`
+- `disk-read` and `disk-write` on macOS, from IOKit's block storage statistics; `disk-busy` stays Linux only and is
+  written as -1 there instead of 0
+- Apple GPU utilization (`gpu-utilization`), behind the new `gpu-apple` feature of `system_info_probe`
+- Two pingers created at once in one process no longer take each other's replies on macOS, where datagram ICMP
+  sockets see every reply on the machine
+- `--all-networks` keeps only hardware ports with a vendor MAC address (Ethernet, Wi-Fi, USB adapters) instead of
+  every utun, awdl, llw, anpi and Thunderbolt bridge interface, and labels them with their kind, port name and link
+  speed
+
+### Web UI
+
+- The Full Width button became a **Layout** select with a new **Gallery** mode - charts keep roughly their normal
+  size and are packed side by side, as many per row as the screen fits; Gallery is the default
+- New **Chart size** select (50%-200%) scaling the charts in the Normal and Gallery layouts, remembered across reloads
+
 ## Version 0.8.0 - 24.09.2026
 
 ### Process sessions - new

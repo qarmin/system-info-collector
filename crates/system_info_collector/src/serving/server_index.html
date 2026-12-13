@@ -12,7 +12,8 @@
             color: #e0e0e0;
         }
         .container {
-            max-width: 1200px;
+            --chart-scale: 1;
+            max-width: max(1200px, calc(900px * var(--chart-scale) + 80px));
             margin: 0 auto;
             background-color: #23272a;
             padding: 20px;
@@ -28,9 +29,29 @@
             box-shadow: none;
         }
         .container.full-width .chart-container,
-        .container.full-width .table-scroll {
+        .container.full-width .table-scroll,
+        .container.gallery .table-scroll {
             max-width: 100% !important;
             width: 100% !important;
+        }
+        .container.gallery {
+            max-width: none;
+            border-radius: 0;
+            box-shadow: none;
+        }
+        /* The 880px floor keeps two charts per row on a 1920px screen at close to their normal width. */
+        .container.gallery .charts {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(880px * var(--chart-scale))), 1fr));
+            gap: 16px;
+            margin-bottom: 30px;
+        }
+        .container.gallery .chart-container {
+            max-width: none;
+            width: auto;
+            min-width: 0;
+            margin: 0;
+            padding: 12px;
         }
         h1 {
             color: #fff;
@@ -43,14 +64,22 @@
             border-left: 4px solid #1976d2;
         }
         .system-info h3 {
-            margin-top: 0;
+            margin: 0;
             color: #90caf9;
+        }
+        .system-info-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
         }
         .system-stats {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
             gap: 15px;
             margin-top: 10px;
+        }
+        .system-info.collapsed .system-stats {
+            display: none;
         }
         .stat-item {
             padding: 10px;
@@ -114,18 +143,21 @@
         th:hover {
             background-color: #1565c0;
         }
-        th.sortable::after {
-            content: ' ⇅';
-            opacity: 0.5;
+        th.sortable::after, th.sorted-asc::after, th.sorted-desc::after {
+            content: '';
+            display: inline-block;
+            width: 0.8em;
+            height: 0.8em;
+            margin-left: 0.3em;
+            vertical-align: -0.1em;
+            background-color: currentColor;
+            -webkit-mask: var(--sort-icon) center / contain no-repeat;
+            mask: var(--sort-icon) center / contain no-repeat;
         }
-        th.sorted-asc::after {
-            content: ' ▲';
-            opacity: 1;
-        }
-        th.sorted-desc::after {
-            content: ' ▼';
-            opacity: 1;
-        }
+        th.sortable { --sort-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3l5 7H7zM12 21l-5-7h10z'/%3E%3C/svg%3E"); }
+        th.sortable::after { opacity: 0.5; }
+        th.sorted-asc { --sort-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 6l8 12H4z'/%3E%3C/svg%3E"); }
+        th.sorted-desc { --sort-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 18L4 6h16z'/%3E%3C/svg%3E"); }
         tr:hover {
             background-color: #2c3136;
         }
@@ -144,6 +176,26 @@
             padding: 10px;
             border-radius: 4px;
             margin: 10px 0;
+        }
+        .warning-banner {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            color: #ffe082;
+            background-color: #3a3214;
+            border: 1px solid #8d7a2a;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .warning-banner span {
+            flex: 1;
+        }
+        .warning-banner button {
+            background: none;
+            color: #ffe082;
+            padding: 0 6px;
+            font-size: 1.2em;
         }
         .hint {
             color: #b0b0b0;
@@ -187,12 +239,29 @@
         }
         .chart-container {
             width: 100%;
-            max-width: 900px;
+            max-width: calc(900px * var(--chart-scale));
             margin: 0 auto 30px auto;
             background: #23272a;
             border-radius: 8px;
             box-shadow: 0 2px 4px rgba(0,0,0,0.5);
             padding: 20px;
+        }
+        .chart-title {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+        }
+        .fit-toggle {
+            font-size: 0.7em;
+            font-weight: normal;
+            padding: 4px 8px;
+            background-color: #444;
+            color: #e0e0e0;
+        }
+        .fit-toggle.fitted {
+            background-color: #1976d2;
+            color: #fff;
         }
         .table-scroll {
             max-height: 600px;
@@ -208,7 +277,19 @@
 <body>
     <div class="container" id="mainContainer">
         <div style="text-align:right; margin-bottom:10px;">
-            <button id="toggleWidthBtn" onclick="toggleFullWidth()">Full Width</button>
+            <label>Layout:
+                <select id="layoutSelect" onchange="setLayout(this.value)">
+                    <option value="normal">Normal</option>
+                    <option value="full-width">Full width</option>
+                    <option value="gallery">Gallery</option>
+                </select>
+            </label>
+            <label style="margin-left:8px;" title="Full width always spans the whole screen, so the size does not apply there">Chart size:
+                <select id="chartScaleSelect" onchange="setChartScale(Number(this.value))"></select>
+            </label>
+            <label style="margin-left:8px;" title="Y axis covers only the range the data actually uses instead of the full 0-100% / 0-total scale. Each chart can override this with its own button; changing it here resets those overrides.">
+                <input type="checkbox" id="fitYAxis" onchange="setFitAll(this.checked)"> Fit Y axis to data
+            </label>
             <button id="recordBtn" onclick="showRecordPanel()" style="margin-left:8px;">Record processes</button>
             <button id="exportBtn" onclick="showExportPanel()" style="margin-left:8px;">Export</button>
         </div>
@@ -329,8 +410,13 @@
         </div>
         <h1>System Info Collector - Live Data</h1>
 
+        <div id="warnings"></div>
+
         <div class="system-info" id="systemInfo">
-            <h3>System Information</h3>
+            <div class="system-info-header">
+                <h3>System Information</h3>
+                <button id="toggleSystemInfoBtn" onclick="toggleSystemInfo()">Hide</button>
+            </div>
             <div class="system-stats">
                 <div class="stat-item">
                     <div class="stat-label">Operating System</div>
@@ -363,6 +449,10 @@
                 <div class="stat-item">
                     <div class="stat-label">GPU VRAM</div>
                     <div class="stat-value" id="gpuVram">Loading...</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">GPU Driver</div>
+                    <div class="stat-value" id="gpuDriver">Loading...</div>
                 </div>
                 <div class="stat-item">
                     <div class="stat-label">Disks</div>
@@ -404,6 +494,7 @@
             <div class="loading">Loading stats...</div>
         </div>
 
+        <div class="charts">
         <div class="chart-container" id="cpuChartContainer" style="display:none;">
             <h3>CPU Usage [%]</h3>
             <canvas id="cpuChart" height="120"></canvas>
@@ -452,6 +543,15 @@
             <h3>Disk I/O [MB/s]</h3>
             <canvas id="diskIoChart" height="120"></canvas>
         </div>
+        <div class="chart-container" id="pingLatencyChartContainer" style="display:none;">
+            <h3>Ping RTT [ms]</h3>
+            <canvas id="pingLatencyChart" height="120"></canvas>
+        </div>
+        <div class="chart-container" id="pingLossChartContainer" style="display:none;">
+            <h3>Ping Loss [%]</h3>
+            <canvas id="pingLossChart" height="120"></canvas>
+        </div>
+        </div>
 
         <div id="error" class="error" style="display: none;"></div>
 
@@ -467,22 +567,24 @@
     </div>
 
     <script>
+        // [label, range seconds, default redraw seconds] - each range remembers its own redraw interval.
         const RANGES = [
-            ['Last 30 seconds', 30],
-            ['Last 1 minute', 60],
-            ['Last 5 minutes', 300],
-            ['Last 15 minutes', 900],
-            ['Last 30 minutes', 1800],
-            ['Last 1 hour', 3600],
-            ['Last 2 hours', 7200],
-            ['Last 6 hours', 21600],
-            ['Last 12 hours', 43200],
-            ['Last 1 day', 86400],
+            ['Last 30 seconds', 30, 5],
+            ['Last 1 minute', 60, 5],
+            ['Last 5 minutes', 300, 5],
+            ['Last 15 minutes', 900, 5],
+            ['Last 30 minutes', 1800, 10],
+            ['Last 1 hour', 3600, 30],
+            ['Last 2 hours', 7200, 60],
+            ['Last 6 hours', 21600, 300],
+            ['Last 12 hours', 43200, 300],
+            ['Last 1 day', 86400, 300],
         ];
         const DEFAULT_RANGE_SECONDS = 300;
-        const REDRAW_INTERVALS = [1, 2, 5, 10, 30, 60];
-        const DEFAULT_REDRAW_SECONDS = 5;
+        const REDRAW_INTERVALS = [1, 2, 5, 10, 30, 60, 120, 300];
         const TABLE_MAX_ROWS = 1000;
+        const LAYOUTS = ['normal', 'full-width', 'gallery'];
+        const CHART_SCALES = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 
         let metadata = null;
         let socket = null;
@@ -492,11 +594,16 @@
         const state = {
             data: [],
             rangeSeconds: DEFAULT_RANGE_SECONDS,
-            redrawSeconds: DEFAULT_REDRAW_SECONDS,
+            /// Range seconds → redraw seconds chosen by the user for that range.
+            redrawByRange: {},
+            fitYAxis: false,
+            /// Chart key → fit flag differing from the global `fitYAxis`.
+            fitOverrides: {},
             totalCount: 0,
             maxBufferSize: 0,
             showTable: false,
-            fullWidth: false,
+            layout: 'gallery',
+            chartScale: 1,
             /// Chart key → labels of the series hidden via the legend.
             hiddenSeries: {},
         };
@@ -518,9 +625,12 @@
             try {
                 localStorage.setItem(UI_STATE_KEY, JSON.stringify({
                     rangeSeconds: state.rangeSeconds,
-                    redrawSeconds: state.redrawSeconds,
+                    redrawByRange: state.redrawByRange,
+                    fitYAxis: state.fitYAxis,
+                    fitOverrides: state.fitOverrides,
                     showTable: state.showTable,
-                    fullWidth: state.fullWidth,
+                    layout: state.layout,
+                    chartScale: state.chartScale,
                     hiddenSeries: state.hiddenSeries,
                 }));
             } catch (e) {
@@ -538,10 +648,53 @@
             if (!saved) return;
 
             if (RANGES.some(([, seconds]) => seconds === saved.rangeSeconds)) state.rangeSeconds = saved.rangeSeconds;
-            if (REDRAW_INTERVALS.includes(saved.redrawSeconds)) state.redrawSeconds = saved.redrawSeconds;
+            if (saved.redrawByRange && typeof saved.redrawByRange === 'object') {
+                for (const [, range] of RANGES) {
+                    const seconds = saved.redrawByRange[range];
+                    if (allowedRedraws(range).includes(seconds)) state.redrawByRange[range] = seconds;
+                }
+            }
+            state.fitYAxis = !!saved.fitYAxis;
+            if (saved.fitOverrides && typeof saved.fitOverrides === 'object') {
+                for (const [key, fit] of Object.entries(saved.fitOverrides)) {
+                    if (typeof fit === 'boolean') state.fitOverrides[key] = fit;
+                }
+            }
             state.showTable = !!saved.showTable;
-            state.fullWidth = !!saved.fullWidth;
+            if (LAYOUTS.includes(saved.layout)) state.layout = saved.layout;
+            else if (saved.fullWidth) state.layout = 'full-width';
+            if (CHART_SCALES.includes(saved.chartScale)) state.chartScale = saved.chartScale;
             if (saved.hiddenSeries && typeof saved.hiddenSeries === 'object') state.hiddenSeries = saved.hiddenSeries;
+        }
+
+        // Per page rather than in UI_STATE_KEY: every exported report is its own file:// URL.
+        const SYSTEM_INFO_HIDDEN_KEY = `system-info-collector-sysinfo-hidden:${location.pathname}${location.search}`;
+
+        function applySystemInfoHidden(hidden) {
+            document.getElementById('systemInfo').classList.toggle('collapsed', hidden);
+            document.getElementById('toggleSystemInfoBtn').textContent = hidden ? 'Show' : 'Hide';
+        }
+
+        function loadSystemInfoHidden() {
+            try {
+                return localStorage.getItem(SYSTEM_INFO_HIDDEN_KEY) === '1';
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function toggleSystemInfo() {
+            const hidden = !document.getElementById('systemInfo').classList.contains('collapsed');
+            applySystemInfoHidden(hidden);
+            try {
+                if (hidden) {
+                    localStorage.setItem(SYSTEM_INFO_HIDDEN_KEY, '1');
+                } else {
+                    localStorage.removeItem(SYSTEM_INFO_HIDDEN_KEY);
+                }
+            } catch (e) {
+                // Same as saveUiState - unavailable storage only costs the remembered state.
+            }
         }
 
         function hiddenLabels(chartKey) {
@@ -574,6 +727,42 @@
             state.hiddenSeries = {};
             saveUiState();
             rebuildAll();
+        }
+
+        // Keyed by the text, so a dismissed warning stays hidden but a different one still shows.
+        const DISMISSED_WARNING_PREFIX = 'system-info-collector-warning-dismissed:';
+
+        function isWarningDismissed(text) {
+            try {
+                return localStorage.getItem(DISMISSED_WARNING_PREFIX + text) === '1';
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function renderWarnings(warnings) {
+            const container = document.getElementById('warnings');
+            container.replaceChildren();
+            for (const text of warnings || []) {
+                if (isWarningDismissed(text)) continue;
+                const banner = document.createElement('div');
+                banner.className = 'warning-banner';
+                const message = document.createElement('span');
+                message.textContent = text;
+                const close = document.createElement('button');
+                close.textContent = '\u00d7';
+                close.title = 'Dismiss';
+                close.onclick = () => {
+                    try {
+                        localStorage.setItem(DISMISSED_WARNING_PREFIX + text, '1');
+                    } catch (e) {
+                        // Without storage the warning just comes back on the next load.
+                    }
+                    banner.remove();
+                };
+                banner.append(message, close);
+                container.append(banner);
+            }
         }
 
         // ── Data loading ──────────────────────────────────────────────────────
@@ -615,6 +804,11 @@
                 (gpuNames && gpuNames.length > 0)
                     ? gpuNames.map((name, i) => `${name}: ${gpuVramMb[i] ? gpuVramMb[i].toFixed(0) + ' MB' : 'unknown'}`).join(', ')
                     : 'N/A';
+            const gpuDrivers = metadata.system_info.gpu_driver_versions || [];
+            document.getElementById('gpuDriver').textContent =
+                (gpuNames && gpuNames.length > 0)
+                    ? gpuNames.map((name, i) => `${name}: ${gpuDrivers[i] || 'unknown'}`).join(', ')
+                    : 'N/A';
             // DISK_0 / NET_0 in the raw data mean nothing on their own, so the panel
             // spells out which device each index is.
             const mountedDisks = metadata.system_info.mounted_disks || [];
@@ -624,6 +818,7 @@
             document.getElementById('netLabels').textContent = indexedList(metadata.system_info.net_labels);
             document.getElementById('appVersion').textContent = metadata.system_info.app_version || 'N/A';
             document.getElementById('startTime').textContent = formatAbsoluteTimestamp(metadata.system_info.start_time);
+            renderWarnings(metadata.warnings);
         }
 
         /// Full refresh of the displayed window.  Only called on page load, when the
@@ -748,7 +943,95 @@
                 pendingUpdate = null;
                 for (const chart of Object.values(charts)) chart.update('none');
                 updateStats();
-            }, state.redrawSeconds * 1000);
+            }, currentRedrawSeconds() * 1000);
+        }
+
+        function rescheduleRender() {
+            if (!pendingUpdate) return;
+            clearTimeout(pendingUpdate);
+            pendingUpdate = null;
+            scheduleRender();
+        }
+
+        // Redrawing as often as the range is long would never show a settled chart.
+        const allowedRedraws = range => REDRAW_INTERVALS.filter(seconds => seconds < range);
+
+        function currentRedrawSeconds() {
+            const range = state.rangeSeconds;
+            return state.redrawByRange[range] ?? RANGES.find(([, seconds]) => seconds === range)[2];
+        }
+
+        const formatRedraw = seconds => seconds >= 60 ? `${seconds / 60} min` : `${seconds} s`;
+
+        function renderRedrawOptions() {
+            const current = currentRedrawSeconds();
+            document.getElementById('redrawInterval').innerHTML = allowedRedraws(state.rangeSeconds)
+                .map(s => `<option value="${s}"${s === current ? ' selected' : ''}>${formatRedraw(s)}</option>`)
+                .join('');
+        }
+
+        // ── Y axis fitting ────────────────────────────────────────────────────
+
+        const isFitted = spec => !spec.autoScaled && (state.fitOverrides[spec.key] ?? state.fitYAxis);
+
+        function applyYBounds(spec, yScale) {
+            const fitted = isFitted(spec);
+            yScale.min = fitted ? undefined : spec.yMin;
+            yScale.max = fitted ? undefined : spec.yMax;
+        }
+
+        function updateFitButton(spec) {
+            const button = document.querySelector(`#${spec.container} .fit-toggle`);
+            if (!button) return;
+            const fitted = isFitted(spec);
+            button.textContent = fitted ? 'Fit to data' : 'Full range';
+            button.classList.toggle('fitted', fitted);
+            button.title = fitted
+                ? 'Y axis covers only the range the data uses - click to show the full range'
+                : 'Y axis shows the full range - click to fit it to the data';
+        }
+
+        function ensureFitButton(spec) {
+            if (spec.autoScaled) return;
+            const container = document.getElementById(spec.container);
+            if (!container.querySelector('.fit-toggle')) {
+                const title = container.querySelector('h3');
+                title.classList.add('chart-title');
+                const button = document.createElement('button');
+                button.className = 'fit-toggle';
+                button.onclick = () => toggleChartFit(spec.key);
+                title.append(button);
+            }
+            updateFitButton(spec);
+        }
+
+        function refreshFit(spec) {
+            const chart = charts[spec.key];
+            if (chart) {
+                applyYBounds(spec, chart.options.scales.y);
+                chart.update('none');
+            }
+            updateFitButton(spec);
+        }
+
+        function toggleChartFit(key) {
+            const spec = chartSpecs.find(s => s.key === key);
+            if (!spec) return;
+            const fit = !isFitted(spec);
+            if (fit === state.fitYAxis) {
+                delete state.fitOverrides[key];
+            } else {
+                state.fitOverrides[key] = fit;
+            }
+            saveUiState();
+            refreshFit(spec);
+        }
+
+        function setFitAll(fit) {
+            state.fitYAxis = fit;
+            state.fitOverrides = {};
+            saveUiState();
+            chartSpecs.forEach(refreshFit);
         }
 
         // ── Chart definitions ─────────────────────────────────────────────────
@@ -788,12 +1071,13 @@
         // Mirrors device_color() in ploty_creator.rs.
         function deviceColor(header) {
             const h = header.toUpperCase();
-            const bases = { DISK: 205, GPU: 25, NET: 105 };
+            const bases = { DISK: 205, GPU: 25, NET: 105, PING: 320 };
             let base, idx, strong;
 
             const disk = h.match(/^DISK_(\d+)_(USED_GB|AVAIL_GB|BUSY_PCT|READ_MBPS|WRITE_MBPS)$/);
             const gpu = h.match(/^GPU_(\d+)_(UTIL|VRAM_MB|TEMP_C)$/);
             const net = h.match(/^NET_(\d+)_(RX|TX)_(BPS|TOTAL_MB)$/);
+            const ping = h.match(/^PING_(\d+)_(RTT_MS|LOSS_PCT)$/);
 
             if (disk) {
                 [base, idx, strong] = [bases.DISK, parseInt(disk[1], 10), disk[2] !== 'WRITE_MBPS'];
@@ -801,6 +1085,8 @@
                 [base, idx, strong] = [bases.GPU, parseInt(gpu[1], 10), true];
             } else if (net) {
                 [base, idx, strong] = [bases.NET, parseInt(net[1], 10), net[2] === 'RX'];
+            } else if (ping) {
+                [base, idx, strong] = [bases.PING, parseInt(ping[1], 10), true];
             } else if (h === 'GPU_UTILIZATION' || h === 'GPU_MEMORY_USED' || h === 'GPU_TEMPERATURE') {
                 [base, idx, strong] = [bases.GPU, 0, true];
             } else if (h === 'NETWORK_RX_BYTES_PER_SEC' || h === 'NETWORK_TX_BYTES_PER_SEC') {
@@ -829,6 +1115,8 @@
             const isDiskAvail = h => /^DISK_\d+_AVAIL_GB$/.test(h.toUpperCase());
             const isDiskBusy = h => /^DISK_\d+_BUSY_PCT$/.test(h.toUpperCase());
             const isDiskIo = h => /^DISK_\d+_(READ|WRITE)_MBPS$/.test(h.toUpperCase());
+            const isPingLatency = h => /^PING_\d+_RTT_MS$/.test(h.toUpperCase());
+            const isPingLoss = h => /^PING_\d+_LOSS_PCT$/.test(h.toUpperCase());
 
             const cpuColumns = indexed.filter(({ h }) => h.toLowerCase().includes('cpu') && !isGpuCol(h));
             const ramColumns = indexed.filter(({ h }) => (h.toLowerCase().includes('ram') || h.toLowerCase().includes('memory')) && !isGpuCol(h));
@@ -912,12 +1200,14 @@
                 { key: 'gpuVram', container: 'gpuVramChartContainer', canvas: 'gpuVramChart', yTitle: 'VRAM [MB]', yMin: 0, yMax: gpuVramMax || undefined, datasets: gpuDatasets(isGpuVram, 270) },
                 { key: 'gpuTemp', container: 'gpuTempChartContainer', canvas: 'gpuTempChart', yTitle: 'Temperature [°C]', yMin: 0, datasets: gpuDatasets(isGpuTemp, 0) },
                 { key: 'swap', container: 'swapChartContainer', canvas: 'swapChart', yTitle: 'Swap [MB]', yMin: 0, yMax: metadata?.system_info?.total_swap_mb || undefined, datasets: basicDatasets(isSwap, 45) },
-                { key: 'network', container: 'networkChartContainer', canvas: 'networkChart', yTitle: 'Network [MB/s]', yMin: 0, datasets: basicDatasets(isNet, 180) },
+                { key: 'network', container: 'networkChartContainer', canvas: 'networkChart', yTitle: 'Network [MB/s]', yMin: 0, autoScaled: true, datasets: basicDatasets(isNet, 180) },
                 { key: 'networkTotal', container: 'networkTotalChartContainer', canvas: 'networkTotalChart', yTitle: 'Network Total [MB]', yMin: 0, datasets: basicDatasets(isNetTotal, 200) },
                 { key: 'diskUsed', container: 'diskUsedChartContainer', canvas: 'diskUsedChart', yTitle: 'Used [GB]', yMin: 0, datasets: basicDatasets(isDiskUsed, 270) },
                 { key: 'diskAvail', container: 'diskAvailChartContainer', canvas: 'diskAvailChart', yTitle: 'Available [GB]', yMin: 0, datasets: basicDatasets(isDiskAvail, 190) },
                 { key: 'diskBusy', container: 'diskBusyChartContainer', canvas: 'diskBusyChart', yTitle: 'Disk Busy [%]', yMin: 0, yMax: 100, datasets: basicDatasets(isDiskBusy, 15) },
-                { key: 'diskIo', container: 'diskIoChartContainer', canvas: 'diskIoChart', yTitle: 'Disk I/O [MB/s]', yMin: 0, datasets: basicDatasets(isDiskIo, 320) },
+                { key: 'diskIo', container: 'diskIoChartContainer', canvas: 'diskIoChart', yTitle: 'Disk I/O [MB/s]', yMin: 0, autoScaled: true, datasets: basicDatasets(isDiskIo, 320) },
+                { key: 'pingLatency', container: 'pingLatencyChartContainer', canvas: 'pingLatencyChart', yTitle: 'RTT [ms]', yMin: 0, autoScaled: true, datasets: basicDatasets(isPingLatency, 320) },
+                { key: 'pingLoss', container: 'pingLossChartContainer', canvas: 'pingLossChart', yTitle: 'Loss [%]', yMin: 0, yMax: 100, datasets: basicDatasets(isPingLoss, 320) },
             ];
         }
 
@@ -937,7 +1227,7 @@
                 backgroundColor: '#23272a',
                 color: '#e0e0e0',
                 scales: {
-                    y: { min: spec.yMin, max: spec.yMax, title: { display: true, text: spec.yTitle, color: '#e0e0e0' }, grid: { color: '#333' }, ticks: { color: '#e0e0e0' } },
+                    y: { title: { display: true, text: spec.yTitle, color: '#e0e0e0' }, grid: { color: '#333' }, ticks: { color: '#e0e0e0' } },
                     x: { ticks: { maxTicksLimit: 10, color: '#e0e0e0' }, grid: { color: '#333' } }
                 }
             };
@@ -969,7 +1259,7 @@
                 data: points.map(d.extract),
                 borderColor: d.borderColor,
                 backgroundColor: d.backgroundColor,
-                spanGaps: d.spanGaps !== false,
+                spanGaps: false,
                 tension: 0.1,
                 borderWidth: d.borderWidth ?? 2,
                 pointRadius: 0,
@@ -977,11 +1267,14 @@
                 _extract: d.extract,
             }));
 
+            const options = chartOptions(spec);
+            applyYBounds(spec, options.scales.y);
             charts[spec.key] = new Chart(document.getElementById(spec.canvas).getContext('2d'), {
                 type: 'line',
                 data: { labels, datasets: chartDatasets },
-                options: chartOptions(spec),
+                options,
             });
+            ensureFitButton(spec);
         }
 
         /// A chart is only created when it has data, so a metric that starts
@@ -1129,16 +1422,27 @@
             return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
         }
 
-        function applyFullWidth() {
-            document.getElementById('mainContainer').classList.toggle('full-width', state.fullWidth);
-            document.getElementById('toggleWidthBtn').textContent = state.fullWidth ? 'Normal Width' : 'Full Width';
-            document.querySelectorAll('.chart-container, .table-scroll')
-                .forEach(el => el.style.maxWidth = state.fullWidth ? '100%' : '');
+        function applyLayout() {
+            const container = document.getElementById('mainContainer');
+            LAYOUTS.forEach(layout => container.classList.toggle(layout, layout === state.layout));
+            document.getElementById('layoutSelect').value = state.layout;
+            document.getElementById('chartScaleSelect').disabled = state.layout === 'full-width';
         }
 
-        function toggleFullWidth() {
-            state.fullWidth = !state.fullWidth;
-            applyFullWidth();
+        function applyChartScale() {
+            document.getElementById('mainContainer').style.setProperty('--chart-scale', state.chartScale);
+            document.getElementById('chartScaleSelect').value = state.chartScale;
+        }
+
+        function setChartScale(scale) {
+            state.chartScale = scale;
+            applyChartScale();
+            saveUiState();
+        }
+
+        function setLayout(layout) {
+            state.layout = layout;
+            applyLayout();
             saveUiState();
         }
 
@@ -1547,17 +1851,18 @@
                 state.rangeSeconds = parseInt(rangeSelect.value, 10);
                 saveUiState();
                 updateBufferHint();
+                renderRedrawOptions();
+                rescheduleRender();
                 reloadSnapshot();
             });
             updateBufferHint();
 
             const redrawSelect = document.getElementById('redrawInterval');
-            redrawSelect.innerHTML = REDRAW_INTERVALS
-                .map(s => `<option value="${s}"${s === state.redrawSeconds ? ' selected' : ''}>${s} s</option>`)
-                .join('');
+            renderRedrawOptions();
             redrawSelect.addEventListener('change', () => {
-                state.redrawSeconds = parseInt(redrawSelect.value, 10);
+                state.redrawByRange[state.rangeSeconds] = parseInt(redrawSelect.value, 10);
                 saveUiState();
+                rescheduleRender();
             });
 
             document.getElementById('liveUpdates').addEventListener('change', function () {
@@ -1571,8 +1876,13 @@
 
         document.addEventListener('DOMContentLoaded', async function () {
             loadUiState();
-            applyFullWidth();
+            document.getElementById('chartScaleSelect').innerHTML = CHART_SCALES
+                .map(scale => `<option value="${scale}">${Math.round(scale * 100)}%</option>`).join('');
+            applyLayout();
+            applyChartScale();
+            applySystemInfoHidden(loadSystemInfoHidden());
             document.getElementById('showTable').checked = state.showTable;
+            document.getElementById('fitYAxis').checked = state.fitYAxis;
 
             await loadMetadata();
 

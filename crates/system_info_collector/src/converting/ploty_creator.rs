@@ -1,21 +1,23 @@
-use std::collections::{BTreeMap, HashMap};
-use std::fs;
-use std::time::Instant;
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    time::Instant,
+};
 
 use anyhow::{Context, Error};
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, SecondsFormat, Utc};
 use log::info;
-use plotly::common::Title;
-use plotly::layout::themes::PLOTLY_DARK;
-use plotly::layout::{Axis, AxisRange, GridPattern, Layout, LayoutGrid};
-use plotly::{Plot, Scatter};
-use regex::Regex;
-use system_info_collector_core::enums::{DataType, GeneralInfoGroup};
-use system_info_collector_core::model::CollectedItemModels;
-use system_info_collector_core::settings::{ConvertSettings, SplitMode};
+use system_info_report::html::{self, HtmlChart, HtmlReport, HtmlTheme, HtmlTrace};
 use time::UtcOffset;
 
-use crate::converting::csv_file_loader::load_csv_results;
+use crate::{
+    collector::{
+        enums::{DataType, GeneralInfoGroup},
+        model::CollectedItemModels,
+        settings::{ConvertSettings, SplitMode},
+    },
+    converting::csv_file_loader::load_csv_results,
+};
 
 pub fn load_results_and_save_plot(settings: &ConvertSettings) -> Result<(), Error> {
     let time_start = Instant::now();
@@ -65,12 +67,16 @@ fn slice_model_by_indices(model: &CollectedItemModels, indices: &[usize]) -> Col
 
     for (dt, values) in &model.collected_data {
         if *dt == DataType::CPU_USAGE_PER_CORE {
-            // Each element is "v_ts0;v_ts1;..." for one core — slice the time axis.
+            // Each element is "v_ts0;v_ts1;..." for one core - slice the time axis.
             let sliced: Vec<String> = values
                 .iter()
                 .map(|core_str| {
                     let parts: Vec<&str> = core_str.split(';').collect();
-                    indices.iter().filter_map(|&i| parts.get(i).copied()).collect::<Vec<_>>().join(";")
+                    indices
+                        .iter()
+                        .filter_map(|&i| parts.get(i).copied())
+                        .collect::<Vec<_>>()
+                        .join(";")
                 })
                 .collect();
             new_data.insert(dt.clone(), sliced);
@@ -91,6 +97,7 @@ fn slice_model_by_indices(model: &CollectedItemModels, indices: &[usize]) -> Col
         cpu_model: model.cpu_model.clone(),
         gpu_names: model.gpu_names.clone(),
         gpu_vram_mb: model.gpu_vram_mb.clone(),
+        gpu_driver_versions: model.gpu_driver_versions.clone(),
         disk_labels: model.disk_labels.clone(),
         net_labels: model.net_labels.clone(),
     }
@@ -102,7 +109,11 @@ fn slice_model_by_indices(model: &CollectedItemModels, indices: &[usize]) -> Col
 /// When more than `max_points` rows survive they are thinned to evenly spaced
 /// samples, so a long export still spans its whole period instead of covering
 /// only the tail of it.
-pub fn subset_by_time(model: &CollectedItemModels, keep: &dyn Fn(f64) -> bool, max_points: usize) -> CollectedItemModels {
+pub fn subset_by_time(
+    model: &CollectedItemModels,
+    keep: &dyn Fn(f64) -> bool,
+    max_points: usize,
+) -> CollectedItemModels {
     let Some(timestamps) = model.collected_data.get(&DataType::SECONDS_SINCE_START) else {
         return model.clone();
     };
@@ -126,7 +137,11 @@ pub fn subset_by_time(model: &CollectedItemModels, keep: &dyn Fn(f64) -> bool, m
     slice_model_by_indices(model, &indices)
 }
 
-fn split_and_save_plots(model: &CollectedItemModels, settings: &ConvertSettings, timezone_ms: i64) -> Result<(), Error> {
+fn split_and_save_plots(
+    model: &CollectedItemModels,
+    settings: &ConvertSettings,
+    timezone_ms: i64,
+) -> Result<(), Error> {
     let timestamps = model
         .collected_data
         .get(&DataType::SECONDS_SINCE_START)
@@ -174,175 +189,74 @@ fn local_timezone_ms() -> i64 {
     }
 }
 
-fn minify_html(html: &str) -> String {
-    let regex = Regex::new(r"\n[ ]+").expect("Regex is invalid");
-    regex.replace_all(html, "").into_owned()
-}
-
-fn apply_style(html: String, settings: &ConvertSettings) -> String {
-    if settings.white_plot_mode {
-        html
-    } else {
-        html.replace("<head>", "<head><style>body {background-color: #111111;color: white;}</style>")
-    }
-}
-
-// ── per-chart legend injection ────────────────────────────────────────────────
-
-/// Returns a `<script type="module">` block that redistributes the single
-/// Plotly legend into one legend per subplot, each positioned at the vertical
-/// mid-point of its subplot.
-///
-/// Plotly.js ≥ 2.16 supports multiple legends (`legend`, `legend2`, …) in the
-/// layout and the `legend` property on each trace.  plotly-rs 0.14 does not
-/// expose this API directly, so we inject the post-processing via JavaScript.
-fn per_chart_legends_script() -> &'static str {
-    r#"<script type="module">
-    (async () => {
-        const plotDiv = document.getElementById('plotly-html-element');
-        while (!plotDiv._fullLayout) await new Promise(r => setTimeout(r, 50));
-        const fl = plotDiv._fullLayout;
-        const data = plotDiv.data;
-        const yaxisOrder = [];
-        const yaxisSeen = new Set();
-        data.forEach(t => {
-            const y = t.yaxis || 'y';
-            if (!yaxisSeen.has(y)) { yaxisSeen.add(y); yaxisOrder.push(y); }
-        });
-        if (yaxisOrder.length <= 1) return;
-        const legendMap = {};
-        yaxisOrder.forEach((y, i) => { legendMap[y] = i === 0 ? 'legend' : 'legend' + (i + 1); });
-        const layoutUpdate = {};
-        yaxisOrder.forEach(y => {
-            const axisKey = y === 'y' ? 'yaxis' : 'yaxis' + y.slice(1);
-            const domain = fl[axisKey]?.domain ?? [0, 1];
-            const yMid = (domain[0] + domain[1]) / 2;
-            layoutUpdate[legendMap[y]] = { y: yMid, yanchor: 'middle', x: 1.02, xanchor: 'left', tracegroupgap: 0 };
-        });
-        const legendRefs = data.map(t => legendMap[t.yaxis || 'y']);
-        await Plotly.relayout(plotDiv, layoutUpdate);
-        await Plotly.restyle(plotDiv, { legend: legendRefs });
-    })();
-</script>"#
-}
-
 // ── main plot ─────────────────────────────────────────────────────────────────
 
-/// vendor/plotly patches the upstream `Layout` struct (capped at axis 8) up to
-/// axis 12 - see vendor/plotly/src/layout/mod.rs and `set_axes` below.
-const MAX_CHART_ROWS: usize = 12;
-
-/// Fine-grained chart groups.  GPU is split into three separate charts so that
-/// utilisation (%), VRAM (MB), and temperature (°C) each get their own axis.
-/// Top-N process data is rendered as separate standalone HTML files.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-enum ChartGroup {
-    Memory,
-    Cpu,
-    Swap,
-    Network,
-    NetworkTotal,
-    GpuUtil,
-    GpuVram,
-    GpuTemp,
-    DiskUsed,
-    DiskAvailable,
-    DiskBusy,
-    DiskIo,
-}
-
-pub fn save_plot_into_file(loaded_results: &CollectedItemModels, settings: &ConvertSettings, timezone_ms: i64) -> Result<(), Error> {
+pub fn save_plot_into_file(
+    loaded_results: &CollectedItemModels,
+    settings: &ConvertSettings,
+    timezone_ms: i64,
+) -> Result<(), Error> {
     info!("Trying to create html file...");
 
     let html = build_report_html(loaded_results, settings, timezone_ms)?;
-    fs::write(&settings.plot_path, html.as_bytes()).context(format!("Failed to write html plot file - {}", settings.plot_path))?;
+    fs::write(&settings.plot_path, html.as_bytes())
+        .context(format!("Failed to write html plot file - {}", settings.plot_path))?;
 
     Ok(())
 }
 
 /// A single self-contained report holding the whole multi-chart plot.
-pub fn build_report_html(loaded_results: &CollectedItemModels, settings: &ConvertSettings, timezone_ms: i64) -> Result<String, Error> {
-    let plot = build_main_plot(loaded_results, settings, timezone_ms)?;
-
-    let html = apply_style(plot.to_html(), settings);
-    let body_suffix = format!("{}\n{}", notes_html(loaded_results), per_chart_legends_script());
-    let html = html.replace("</body>", &format!("{body_suffix}\n</body>"));
-
-    Ok(minify_html(&html))
-}
-
-fn build_main_plot(loaded_results: &CollectedItemModels, settings: &ConvertSettings, timezone_ms: i64) -> Result<Plot, Error> {
-    let dates = loaded_results
+pub fn build_report_html(
+    loaded_results: &CollectedItemModels,
+    settings: &ConvertSettings,
+    timezone_ms: i64,
+) -> Result<String, Error> {
+    let times = loaded_results
         .collected_data
         .get(&DataType::SECONDS_SINCE_START)
         .context("Missing SECONDS_SINCE_START column")?
         .iter()
         .map(|s| {
-            if let Ok(t) = s.parse::<f64>() {
-                DateTime::from_timestamp_millis(((t + loaded_results.start_time) * 1000.0) as i64 + timezone_ms)
-            } else {
-                None
-            }
+            let t = s.parse::<f64>().ok()?;
+            let date =
+                DateTime::from_timestamp_millis(((t + loaded_results.start_time) * 1000.0) as i64 + timezone_ms)?;
+            Some(date.to_rfc3339_opts(SecondsFormat::AutoSi, true))
         })
-        .collect::<Option<Vec<DateTime<Utc>>>>()
+        .collect::<Option<Vec<String>>>()
         .context("Failed to parse unix timestamp")?;
 
-    let mut plot = Plot::new();
-    let (layout, layout_info) = create_plot_layout(loaded_results, settings);
-    plot.set_layout(layout);
-
-    if let Some(&i) = layout_info.get(&ChartGroup::Memory) {
-        create_memory_plot(&mut plot, &dates, loaded_results, i);
-    }
-    if let Some(&i) = layout_info.get(&ChartGroup::Cpu) {
-        create_cpu_plot(&mut plot, &dates, loaded_results, i);
-    }
-    if let Some(&i) = layout_info.get(&ChartGroup::Swap) {
-        create_swap_plot(&mut plot, &dates, loaded_results, i);
-    }
-    if let Some(&i) = layout_info.get(&ChartGroup::Network) {
-        create_traces(&mut plot, &dates, loaded_results, i, DataType::is_network, settings);
-    }
-    if let Some(&i) = layout_info.get(&ChartGroup::NetworkTotal) {
-        create_traces(&mut plot, &dates, loaded_results, i, DataType::is_network_total, settings);
-    }
-    if let Some(&i) = layout_info.get(&ChartGroup::GpuUtil) {
-        create_traces(&mut plot, &dates, loaded_results, i, DataType::is_gpu_util, settings);
-    }
-    if let Some(&i) = layout_info.get(&ChartGroup::GpuVram) {
-        create_traces(&mut plot, &dates, loaded_results, i, DataType::is_gpu_vram, settings);
-    }
-    if let Some(&i) = layout_info.get(&ChartGroup::GpuTemp) {
-        create_traces(&mut plot, &dates, loaded_results, i, DataType::is_gpu_temp, settings);
-    }
-    if let Some(&i) = layout_info.get(&ChartGroup::DiskUsed) {
-        create_traces(&mut plot, &dates, loaded_results, i, DataType::is_disk_used, settings);
-    }
-    if let Some(&i) = layout_info.get(&ChartGroup::DiskAvailable) {
-        create_traces(&mut plot, &dates, loaded_results, i, DataType::is_disk_available, settings);
-    }
-    if let Some(&i) = layout_info.get(&ChartGroup::DiskBusy) {
-        create_traces(&mut plot, &dates, loaded_results, i, DataType::is_disk_busy, settings);
-    }
-    if let Some(&i) = layout_info.get(&ChartGroup::DiskIo) {
-        create_traces(&mut plot, &dates, loaded_results, i, DataType::is_disk_io, settings);
-    }
-
-    Ok(plot)
+    Ok(html::render(&HtmlReport {
+        times,
+        charts: charts(loaded_results, settings.white_plot_mode),
+        notes: notes(loaded_results),
+        width: settings.plot_width,
+        min_height: settings.plot_height,
+        theme: if settings.white_plot_mode {
+            HtmlTheme::White
+        } else {
+            HtmlTheme::Dark
+        },
+    }))
 }
 
-fn notes_html(loaded_results: &CollectedItemModels) -> String {
+fn notes(loaded_results: &CollectedItemModels) -> Vec<String> {
     let cpu_label = if loaded_results.cpu_model.is_empty() {
         format!("CPU: {} cores", loaded_results.cpu_core_count)
     } else {
-        format!("CPU: {} ({} cores)", loaded_results.cpu_model, loaded_results.cpu_core_count)
+        format!(
+            "CPU: {} ({} cores)",
+            loaded_results.cpu_model, loaded_results.cpu_core_count
+        )
     };
     let mut notes_vec = vec![
         cpu_label,
         format!("Check interval: {}s", loaded_results.check_interval),
         format!(
             "Memory total: {}",
-            humansize::format_size((loaded_results.memory_total * 1024.0 * 1024.0) as u64, humansize::BINARY)
+            humansize::format_size(
+                (loaded_results.memory_total * 1024.0 * 1024.0) as u64,
+                humansize::BINARY
+            )
         ),
         format!(
             "Swap total: {}",
@@ -354,9 +268,20 @@ fn notes_html(loaded_results: &CollectedItemModels) -> String {
             .gpu_vram_mb
             .get(idx)
             .filter(|&&mb| mb > 0)
-            .map(|&mb| format!(" ({} VRAM)", humansize::format_size(mb * 1024 * 1024, humansize::BINARY)))
+            .map(|&mb| {
+                format!(
+                    " ({} VRAM)",
+                    humansize::format_size(mb * 1024 * 1024, humansize::BINARY)
+                )
+            })
             .unwrap_or_default();
-        notes_vec.push(format!("GPU {idx}: {name}{vram_str}"));
+        let driver_str = loaded_results
+            .gpu_driver_versions
+            .get(idx)
+            .filter(|driver| !driver.is_empty())
+            .map(|driver| format!(", driver {driver}"))
+            .unwrap_or_default();
+        notes_vec.push(format!("GPU {idx}: {name}{vram_str}{driver_str}"));
     }
     for (idx, label) in loaded_results.disk_labels.iter().enumerate() {
         notes_vec.push(format!("Disk {idx}: {label}"));
@@ -364,191 +289,174 @@ fn notes_html(loaded_results: &CollectedItemModels) -> String {
     for (idx, label) in loaded_results.net_labels.iter().enumerate() {
         notes_vec.push(format!("Network {idx}: {label}"));
     }
-
-    #[expect(clippy::format_collect)]
-    let notes = notes_vec
-        .iter()
-        .map(|e| format!("<div style=\"text-align: center;\">{e}</div>"))
-        .collect::<String>();
-    notes
+    notes_vec
 }
 
-fn create_plot_layout(loaded_results: &CollectedItemModels, settings: &ConvertSettings) -> (Layout, HashMap<ChartGroup, u32>) {
-    let groups = &loaded_results.collected_groups;
-    let has_memory = groups.contains(&GeneralInfoGroup::MEMORY);
-    let has_cpu = groups.contains(&GeneralInfoGroup::CPU);
-    let has_swap = groups.contains(&GeneralInfoGroup::SWAP);
-    let has_network = groups.contains(&GeneralInfoGroup::NETWORK);
-    let has_network_total = groups.contains(&GeneralInfoGroup::NETWORK_TOTAL);
-
-    // GPU split into three independent sub-charts based on what data is present.
-    let has_gpu_util = loaded_results.collected_data.keys().any(DataType::is_gpu_util);
-    let has_gpu_vram = loaded_results.collected_data.keys().any(DataType::is_gpu_vram);
-    let has_gpu_temp = loaded_results.collected_data.keys().any(DataType::is_gpu_temp);
-    let has_disk = groups.contains(&GeneralInfoGroup::DISK);
-    let has_disk_used = has_disk && loaded_results.collected_data.keys().any(DataType::is_disk_used);
-    let has_disk_available = has_disk && loaded_results.collected_data.keys().any(DataType::is_disk_available);
-    let has_disk_busy = groups.contains(&GeneralInfoGroup::DISK_BUSY);
-    let has_disk_io = groups.contains(&GeneralInfoGroup::DISK_IO);
-
-    let rows = has_memory as usize
-        + has_cpu as usize
-        + has_swap as usize
-        + has_network as usize
-        + has_network_total as usize
-        + has_gpu_util as usize
-        + has_gpu_vram as usize
-        + has_gpu_temp as usize
-        + has_disk_used as usize
-        + has_disk_available as usize
-        + has_disk_busy as usize
-        + has_disk_io as usize;
-
-    // Upstream plotly caps out at 8 named axes; vendor/plotly patches in xaxis9-12
-    // (see set_axes below), so the grid can go up to MAX_CHART_ROWS.
-    let capped_rows = rows.min(MAX_CHART_ROWS);
-    let dynamic_height = settings.plot_height.max(capped_rows as u32 * 380);
-
-    let mut layout = Layout::new()
-        .width(settings.plot_width as usize)
-        .height(dynamic_height as usize)
-        .grid(LayoutGrid::new().rows(capped_rows).columns(1).pattern(GridPattern::Independent));
-
-    if !settings.white_plot_mode {
-        layout = layout.template(&*PLOTLY_DARK);
-    }
-
-    let mut idx_info: HashMap<ChartGroup, u32> = HashMap::default();
-    let x_axis = Axis::new().title(Title::with_text("Time"));
-    let mut current = 1u32;
-
-    macro_rules! add_chart {
-        ($group:expr, $y:expr) => {
-            if current <= MAX_CHART_ROWS as u32 {
-                idx_info.insert($group, current);
-                layout = set_axes(current, layout, x_axis.clone(), $y);
-                current += 1;
-            }
-        };
-    }
-
-    if has_memory {
-        add_chart!(
-            ChartGroup::Memory,
-            Axis::new()
-                .range(AxisRange::new(0, loaded_results.memory_total.ceil() as usize))
-                .title(Title::with_text("Memory Usage [MB]"))
-        );
-    }
-    if has_cpu {
-        add_chart!(ChartGroup::Cpu, Axis::new().range(vec![-1, 100]).title(Title::with_text("CPU Usage [%]")));
-    }
-    if has_swap {
-        add_chart!(
-            ChartGroup::Swap,
-            Axis::new()
-                .range(AxisRange::new(0, loaded_results.swap_total.ceil() as usize))
-                .title(Title::with_text("Swap Usage [MB]"))
-        );
-    }
-    if has_network {
-        add_chart!(ChartGroup::Network, Axis::new().title(Title::with_text("Network [MB/s]")));
-    }
-    if has_network_total {
-        add_chart!(ChartGroup::NetworkTotal, Axis::new().title(Title::with_text("Network Total [MB]")));
-    }
-    if has_gpu_util {
-        add_chart!(
-            ChartGroup::GpuUtil,
-            Axis::new().range(vec![-1, 100]).title(Title::with_text("GPU Utilization [%]"))
-        );
-    }
-    if has_gpu_vram {
-        // Largest VRAM among GPUs, used as the chart ceiling - individual GPUs with less
-        // VRAM just won't reach the top of the shared axis.
-        let mut axis = Axis::new().title(Title::with_text("GPU VRAM [MB]"));
-        if let Some(max_mb) = loaded_results.gpu_vram_mb.iter().copied().max().filter(|&m| m > 0) {
-            axis = axis.range(AxisRange::new(0, max_mb as usize));
-        }
-        add_chart!(ChartGroup::GpuVram, axis);
-    }
-    if has_gpu_temp {
-        add_chart!(ChartGroup::GpuTemp, Axis::new().title(Title::with_text("GPU Temperature [°C]")));
-    }
-    if has_disk_used {
-        add_chart!(ChartGroup::DiskUsed, Axis::new().title(Title::with_text("Disk Space Used [GB]")));
-    }
-    if has_disk_available {
-        add_chart!(
-            ChartGroup::DiskAvailable,
-            Axis::new().title(Title::with_text("Disk Space Available [GB]"))
-        );
-    }
-    if has_disk_busy {
-        add_chart!(
-            ChartGroup::DiskBusy,
-            Axis::new().range(vec![-1, 100]).title(Title::with_text("Disk Busy [%]"))
-        );
-    }
-    if has_disk_io {
-        add_chart!(ChartGroup::DiskIo, Axis::new().title(Title::with_text("Disk I/O [MB/s]")));
-    }
-
-    let _ = current;
-    (layout, idx_info)
+/// Values of one CSV column; empty cells and the `-1` the collector writes for an unreadable value
+/// become gaps.
+fn values(data: &[String]) -> Vec<Option<f64>> {
+    data.iter()
+        .map(|v| if v == "-1" { None } else { v.parse().ok() })
+        .collect()
 }
 
-// ── per-metric trace builders ─────────────────────────────────────────────────
-
-fn create_memory_plot(plot: &mut Plot, dates: &[DateTime<Utc>], loaded_results: &CollectedItemModels, i: u32) {
-    let mut entries: Vec<_> = loaded_results.collected_data.iter().filter(|(dt, _)| dt.is_memory()).collect();
-    entries.sort_by(|(a, _), (b, _)| a.pretty_print().cmp(&b.pretty_print()));
-    for (data_type, data) in entries {
-        let trace = Scatter::new(dates.to_owned(), data.clone())
-            .name(data_type.pretty_print())
-            .y_axis(format!("y{i}"))
-            .x_axis(format!("x{i}"));
-        plot.add_trace(trace);
-    }
-}
-
-fn create_swap_plot(plot: &mut Plot, dates: &[DateTime<Utc>], loaded_results: &CollectedItemModels, i: u32) {
-    let mut entries: Vec<_> = loaded_results.collected_data.iter().filter(|(dt, _)| dt.is_swap()).collect();
-    entries.sort_by(|(a, _), (b, _)| a.pretty_print().cmp(&b.pretty_print()));
-    for (data_type, data) in entries {
-        let trace = Scatter::new(dates.to_owned(), data.clone())
-            .name(data_type.pretty_print())
-            .y_axis(format!("y{i}"))
-            .x_axis(format!("x{i}"));
-        plot.add_trace(trace);
-    }
-}
-
-fn create_cpu_plot(plot: &mut Plot, dates: &[DateTime<Utc>], loaded_results: &CollectedItemModels, i: u32) {
+/// One trace per column accepted by `belongs`, sorted by label, colored per device when `colored`.
+fn traces(
+    loaded_results: &CollectedItemModels,
+    belongs: impl Fn(&DataType) -> bool,
+    colored: Option<bool>,
+) -> Vec<HtmlTrace> {
     let mut entries: Vec<_> = loaded_results
         .collected_data
         .iter()
-        .filter(|(dt, _)| dt.is_cpu() && *dt != &DataType::CPU_USAGE_PER_CORE)
+        .filter(|(dt, _)| belongs(dt))
         .collect();
-    entries.sort_by(|(a, _), (b, _)| a.pretty_print().cmp(&b.pretty_print()));
-    for (data_type, data) in entries {
-        let trace = Scatter::new(dates.to_owned(), data.clone())
-            .name(data_type.pretty_print())
-            .y_axis(format!("y{i}"))
-            .x_axis(format!("x{i}"));
-        plot.add_trace(trace);
-    }
+    entries.sort_by_key(|(dt, _)| dt.pretty_print());
+    entries
+        .into_iter()
+        .map(|(data_type, data)| HtmlTrace {
+            name: data_type.pretty_print(),
+            color: colored.and_then(|white| device_color(data_type, white)),
+            values: values(data),
+        })
+        .collect()
+}
 
+fn cpu_traces(loaded_results: &CollectedItemModels) -> Vec<HtmlTrace> {
+    let mut out = traces(
+        loaded_results,
+        |dt| dt.is_cpu() && *dt != DataType::CPU_USAGE_PER_CORE,
+        None,
+    );
     if let Some(per_core) = loaded_results.collected_data.get(&DataType::CPU_USAGE_PER_CORE) {
-        for (idx, core_data) in per_core.iter().enumerate() {
-            let values: Vec<String> = core_data.split(';').map(ToString::to_string).collect();
-            let trace = Scatter::new(dates.to_owned(), values)
-                .name(format!("Core {idx}"))
-                .y_axis(format!("y{i}"))
-                .x_axis(format!("x{i}"));
-            plot.add_trace(trace);
-        }
+        out.extend(per_core.iter().enumerate().map(|(index, core)| HtmlTrace {
+            name: format!("Core {index}"),
+            color: None,
+            values: values(&core.split(';').map(ToString::to_string).collect::<Vec<_>>()),
+        }));
     }
+    out
+}
+
+/// Charts in a fixed order, each only when its data is present.
+fn charts(loaded_results: &CollectedItemModels, white: bool) -> Vec<HtmlChart> {
+    let groups = &loaded_results.collected_groups;
+    let has_column = |test: fn(&DataType) -> bool| loaded_results.collected_data.keys().any(test);
+    let has_disk = groups.contains(&GeneralInfoGroup::DISK);
+    let chart = |y_title: &str, y_range: Option<(i64, i64)>, traces: Vec<HtmlTrace>| HtmlChart {
+        y_title: y_title.to_string(),
+        y_range,
+        traces,
+    };
+    let device = Some(white);
+    let percent = Some((-1, 100));
+    let mut out = Vec::new();
+
+    if groups.contains(&GeneralInfoGroup::MEMORY) {
+        let range = Some((0, loaded_results.memory_total.ceil() as i64));
+        out.push(chart(
+            "Memory Usage [MB]",
+            range,
+            traces(loaded_results, DataType::is_memory, None),
+        ));
+    }
+    if groups.contains(&GeneralInfoGroup::CPU) {
+        out.push(chart("CPU Usage [%]", percent, cpu_traces(loaded_results)));
+    }
+    if groups.contains(&GeneralInfoGroup::SWAP) {
+        let range = Some((0, loaded_results.swap_total.ceil() as i64));
+        out.push(chart(
+            "Swap Usage [MB]",
+            range,
+            traces(loaded_results, DataType::is_swap, None),
+        ));
+    }
+    if groups.contains(&GeneralInfoGroup::NETWORK) {
+        out.push(chart(
+            "Network [MB/s]",
+            None,
+            traces(loaded_results, DataType::is_network, device),
+        ));
+    }
+    if groups.contains(&GeneralInfoGroup::NETWORK_TOTAL) {
+        out.push(chart(
+            "Network Total [MB]",
+            None,
+            traces(loaded_results, DataType::is_network_total, device),
+        ));
+    }
+    if has_column(DataType::is_gpu_util) {
+        out.push(chart(
+            "GPU Utilization [%]",
+            percent,
+            traces(loaded_results, DataType::is_gpu_util, device),
+        ));
+    }
+    if has_column(DataType::is_gpu_vram) {
+        // The largest GPU sets the ceiling; smaller ones just do not reach the top.
+        let range = loaded_results
+            .gpu_vram_mb
+            .iter()
+            .copied()
+            .max()
+            .filter(|&m| m > 0)
+            .map(|max| (0, max as i64));
+        out.push(chart(
+            "GPU VRAM [MB]",
+            range,
+            traces(loaded_results, DataType::is_gpu_vram, device),
+        ));
+    }
+    if has_column(DataType::is_gpu_temp) {
+        out.push(chart(
+            "GPU Temperature [°C]",
+            None,
+            traces(loaded_results, DataType::is_gpu_temp, device),
+        ));
+    }
+    if has_disk && has_column(DataType::is_disk_used) {
+        out.push(chart(
+            "Disk Space Used [GB]",
+            None,
+            traces(loaded_results, DataType::is_disk_used, device),
+        ));
+    }
+    if has_disk && has_column(DataType::is_disk_available) {
+        out.push(chart(
+            "Disk Space Available [GB]",
+            None,
+            traces(loaded_results, DataType::is_disk_available, device),
+        ));
+    }
+    if groups.contains(&GeneralInfoGroup::DISK_BUSY) {
+        out.push(chart(
+            "Disk Busy [%]",
+            percent,
+            traces(loaded_results, DataType::is_disk_busy, device),
+        ));
+    }
+    if groups.contains(&GeneralInfoGroup::DISK_IO) {
+        out.push(chart(
+            "Disk I/O [MB/s]",
+            None,
+            traces(loaded_results, DataType::is_disk_io, device),
+        ));
+    }
+    if groups.contains(&GeneralInfoGroup::PING_LATENCY) {
+        out.push(chart(
+            "Ping RTT [ms]",
+            None,
+            traces(loaded_results, DataType::is_ping_latency, device),
+        ));
+    }
+    if groups.contains(&GeneralInfoGroup::PING_LOSS) {
+        out.push(chart(
+            "Ping Loss [%]",
+            percent,
+            traces(loaded_results, DataType::is_ping_loss, device),
+        ));
+    }
+    out
 }
 
 /// Hue assigned per device index, so disk 0 / GPU 0 / interface 0 keep one colour
@@ -562,6 +470,7 @@ fn device_color(data_type: &DataType, white_mode: bool) -> Option<String> {
     const DISK_BASE: usize = 205;
     const GPU_BASE: usize = 25;
     const NET_BASE: usize = 105;
+    const PING_BASE: usize = 320;
     const HUE_STEP: usize = 137;
 
     let (base, idx, strong) = match data_type {
@@ -570,12 +479,15 @@ fn device_color(data_type: &DataType, white_mode: bool) -> Option<String> {
         | DataType::DISK_N_BUSY_PCT((i, _))
         | DataType::DISK_N_READ_MBPS((i, _)) => (DISK_BASE, *i, true),
         DataType::DISK_N_WRITE_MBPS((i, _)) => (DISK_BASE, *i, false),
-        DataType::GPU_N_UTIL((i, _)) | DataType::GPU_N_VRAM_MB((i, _)) | DataType::GPU_N_TEMP_C((i, _)) => (GPU_BASE, *i, true),
+        DataType::GPU_N_UTIL((i, _)) | DataType::GPU_N_VRAM_MB((i, _)) | DataType::GPU_N_TEMP_C((i, _)) => {
+            (GPU_BASE, *i, true)
+        }
         DataType::GPU_UTILIZATION | DataType::GPU_MEMORY_USED | DataType::GPU_TEMPERATURE => (GPU_BASE, 0, true),
         DataType::NET_N_RX_BPS((i, _)) | DataType::NET_N_RX_TOTAL_MB((i, _)) => (NET_BASE, *i, true),
         DataType::NET_N_TX_BPS((i, _)) | DataType::NET_N_TX_TOTAL_MB((i, _)) => (NET_BASE, *i, false),
         DataType::NETWORK_RX_BYTES_PER_SEC => (NET_BASE, 0, true),
         DataType::NETWORK_TX_BYTES_PER_SEC => (NET_BASE, 0, false),
+        DataType::PING_N_RTT_MS((i, _)) | DataType::PING_N_LOSS_PCT((i, _)) => (PING_BASE, *i, true),
         _ => return None,
     };
 
@@ -595,43 +507,85 @@ fn device_color(data_type: &DataType, white_mode: bool) -> Option<String> {
     })
 }
 
-/// One trace per column accepted by `belongs_to_chart`, sorted by label.
-fn create_traces(
-    plot: &mut Plot,
-    dates: &[DateTime<Utc>],
-    loaded_results: &CollectedItemModels,
-    i: u32,
-    belongs_to_chart: fn(&DataType) -> bool,
-    settings: &ConvertSettings,
-) {
-    let mut entries: Vec<_> = loaded_results.collected_data.iter().filter(|(dt, _)| belongs_to_chart(dt)).collect();
-    entries.sort_by(|(a, _), (b, _)| a.pretty_print().cmp(&b.pretty_print()));
-    for (data_type, data) in entries {
-        let mut trace = Scatter::new(dates.to_owned(), data.clone())
-            .name(data_type.pretty_print())
-            .y_axis(format!("y{i}"))
-            .x_axis(format!("x{i}"));
-        if let Some(color) = device_color(data_type, settings.white_plot_mode) {
-            trace = trace.line(plotly::common::Line::new().color(color));
-        }
-        plot.add_trace(trace);
-    }
-}
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
 
-fn set_axes(idx: u32, layout: Layout, x: Axis, y: Axis) -> Layout {
-    match idx {
-        1 => layout.x_axis(x).y_axis(y),
-        2 => layout.x_axis2(x).y_axis2(y),
-        3 => layout.x_axis3(x).y_axis3(y),
-        4 => layout.x_axis4(x).y_axis4(y),
-        5 => layout.x_axis5(x).y_axis5(y),
-        6 => layout.x_axis6(x).y_axis6(y),
-        7 => layout.x_axis7(x).y_axis7(y),
-        8 => layout.x_axis8(x).y_axis8(y),
-        9 => layout.x_axis9(x).y_axis9(y),
-        10 => layout.x_axis10(x).y_axis10(y),
-        11 => layout.x_axis11(x).y_axis11(y),
-        12 => layout.x_axis12(x).y_axis12(y),
-        _ => layout,
+    use serde_json::{Map, Value};
+
+    use super::build_report_html;
+    use crate::{collector::settings::ConvertSettings, converting::csv_file_loader::load_csv_results};
+
+    fn fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name)
+    }
+
+    /// The figure plotly is handed, and the note lines under it.
+    fn normalized(html: &str) -> Value {
+        let start = html.find("Plotly.newPlot(graph_div, ").expect("plot call") + "Plotly.newPlot(graph_div, ".len();
+        let mut stream = serde_json::Deserializer::from_str(html.get(start..).expect("in bounds")).into_iter::<Value>();
+        let figure = stream.next().expect("figure").expect("valid JSON");
+
+        let traces: Vec<Value> = figure["data"]
+            .as_array()
+            .expect("data")
+            .iter()
+            .map(|trace| {
+                let y: Vec<Value> = trace["y"]
+                    .as_array()
+                    .expect("y")
+                    .iter()
+                    .map(|v| match v {
+                        Value::String(s) if s.is_empty() => Value::Null,
+                        Value::String(s) => s.parse::<f64>().map_or(Value::Null, Value::from),
+                        other => other.clone(),
+                    })
+                    .collect();
+                let mut out = Map::new();
+                for key in ["name", "x", "xaxis", "yaxis"] {
+                    out.insert(key.to_string(), trace[key].clone());
+                }
+                out.insert("y".to_string(), Value::Array(y));
+                out.insert("color".to_string(), trace["line"]["color"].clone());
+                Value::Object(out)
+            })
+            .collect();
+
+        let notes: Vec<Value> = html
+            .split("<div style=\"text-align: center;\">")
+            .skip(1)
+            .filter_map(|part| part.split_once("</div>").map(|(note, _)| Value::from(note)))
+            .collect();
+
+        serde_json::json!({ "traces": traces, "layout": figure["layout"], "notes": notes })
+    }
+
+    /// Set `UPDATE_PLOT_SNAPSHOT=1` to accept an intended change, then review the diff.
+    #[test]
+    fn report_matches_the_snapshot() {
+        for (white, snapshot) in [(false, "all_metrics.dark.json"), (true, "all_metrics.white.json")] {
+            let settings = ConvertSettings {
+                data_path: fixture("all_metrics.csv").to_string_lossy().into_owned(),
+                plot_width: 1700,
+                plot_height: 800,
+                white_plot_mode: white,
+                ..ConvertSettings::default()
+            };
+            let model = load_csv_results(&settings).expect("fixture loads");
+            let actual = normalized(&build_report_html(&model, &settings, 0).expect("report builds"));
+            let path = fixture(snapshot);
+            if std::env::var_os("UPDATE_PLOT_SNAPSHOT").is_some() {
+                std::fs::write(&path, serde_json::to_string_pretty(&actual).expect("serializes"))
+                    .expect("snapshot written");
+            }
+            let expected: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("snapshot exists"))
+                .expect("valid snapshot");
+            assert!(
+                actual == expected,
+                "{snapshot} differs - rerun with UPDATE_PLOT_SNAPSHOT=1 and review the diff"
+            );
+        }
     }
 }

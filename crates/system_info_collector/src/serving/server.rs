@@ -1,28 +1,42 @@
-use axum::Router;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{FromRef, Path, Query, State};
-use axum::http::StatusCode;
-use axum::response::{Html, IntoResponse, Json};
-use axum::routing::{get, post};
+use std::{
+    collections::BTreeSet,
+    io::{Cursor, Write},
+    sync::Arc,
+};
+
+use axum::{
+    Router,
+    extract::{
+        FromRef, Path, Query, State,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
+    http::StatusCode,
+    response::{Html, IntoResponse, Json},
+    routing::{get, post},
+};
 use chrono::{Datelike, Local, NaiveDate};
 use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
-use std::io::{Cursor, Write};
-use std::sync::Arc;
-use system_info_collector_core::enums::DataType;
-use system_info_collector_core::model::CollectedItemModels;
-use system_info_collector_core::settings::{ConvertSettings, SplitMode};
 use tokio::sync::broadcast::error::RecvError;
-use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipWriter};
+use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
-use super::data_buffer::{DataBuffer, DataPoint};
-use super::data_sources::{DataSource, SourceCache, abs_ts_to_naive_date, list_sources, parse_week_str, period_key, resolve};
-use super::session_service::{SessionService, StartError, StartRequest};
-use crate::converting::csv_file_loader::load_csv_results;
-use crate::converting::ploty_creator::{build_report_html, subset_by_time};
-use crate::session_store::{SessionListEntry, build_standalone_html};
+use super::{
+    data_buffer::{DataBuffer, DataPoint},
+    data_sources::{DataSource, SourceCache, abs_ts_to_naive_date, list_sources, parse_week_str, period_key, resolve},
+    session_service::{SessionService, StartError, StartRequest},
+};
+use crate::{
+    collector::{
+        enums::DataType,
+        model::CollectedItemModels,
+        settings::{ConvertSettings, SplitMode},
+    },
+    converting::{
+        csv_file_loader::load_csv_results,
+        ploty_creator::{build_report_html, subset_by_time},
+    },
+    session_store::{SessionListEntry, build_standalone_html},
+};
 
 /// Rows selected for an export are capped so a huge buffer cannot stall the
 /// server while plotly renders.
@@ -175,7 +189,10 @@ async fn metadata_handler(State(buffer): State<Arc<DataBuffer>>) -> impl IntoRes
 
 /// One-shot bootstrap for the web UI: history for the selected range plus the
 /// buffer counters.  After this the browser only receives websocket deltas.
-async fn snapshot_handler(Query(params): Query<RangeQuery>, State(buffer): State<Arc<DataBuffer>>) -> impl IntoResponse {
+async fn snapshot_handler(
+    Query(params): Query<RangeQuery>,
+    State(buffer): State<Arc<DataBuffer>>,
+) -> impl IntoResponse {
     let data_points = buffer.get_range(params.seconds, params.limit);
     let (first, last) = buffer.get_first_and_last();
 
@@ -257,13 +274,18 @@ fn select_buffer_data(buffer: &DataBuffer, params: &ExportQuery, start_time: f64
 fn period_filter(params: &ExportQuery) -> Box<dyn Fn(f64) -> bool + Send> {
     match params.mode.as_deref().unwrap_or("full") {
         "day" => {
-            let target = params.date.as_deref().and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+            let target = params
+                .date
+                .as_deref()
+                .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
             Box::new(move |ts| target.is_none_or(|td| abs_ts_to_naive_date(ts) == Some(td)))
         }
         "week" => {
             let target = params.week.as_deref().and_then(parse_week_str);
             Box::new(move |ts| {
-                target.is_none_or(|(yr, wk)| abs_ts_to_naive_date(ts).is_some_and(|d| d.iso_week().year() == yr && d.iso_week().week() == wk))
+                target.is_none_or(|(yr, wk)| {
+                    abs_ts_to_naive_date(ts).is_some_and(|d| d.iso_week().year() == yr && d.iso_week().week() == wk)
+                })
             })
         }
         _ => Box::new(|_| true),
@@ -292,26 +314,40 @@ fn sanitize_slug(text: &str) -> String {
 fn download_headers(file_name: &str) -> [(axum::http::HeaderName, String); 2] {
     [
         (axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
-        (axum::http::header::CONTENT_DISPOSITION, format!("attachment; filename=\"{file_name}\"")),
+        (
+            axum::http::header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{file_name}\""),
+        ),
     ]
 }
 
 fn json_download_headers(file_name: &str) -> [(axum::http::HeaderName, String); 2] {
     [
         (axum::http::header::CONTENT_TYPE, "application/json".to_string()),
-        (axum::http::header::CONTENT_DISPOSITION, format!("attachment; filename=\"{file_name}\"")),
+        (
+            axum::http::header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{file_name}\""),
+        ),
     ]
 }
 
 fn plain_text(status: StatusCode, body: String) -> axum::response::Response {
-    (status, [(axum::http::header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response()
+    (
+        status,
+        [(axum::http::header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        body,
+    )
+        .into_response()
 }
 
 /// Self-contained copy of the live dashboard (Chart.js) with the data baked in.
 ///
 /// Unlike the plotly report this is a snapshot of what the page currently shows,
 /// so it is bounded by the live buffer (`--max-results`).
-async fn export_html_handler(Query(params): Query<ExportQuery>, State(buffer): State<Arc<DataBuffer>>) -> impl IntoResponse {
+async fn export_html_handler(
+    Query(params): Query<ExportQuery>,
+    State(buffer): State<Arc<DataBuffer>>,
+) -> impl IntoResponse {
     let metadata = buffer.get_metadata();
     let data_to_use = select_buffer_data(&buffer, &params, metadata.system_info.start_time);
 
@@ -332,16 +368,25 @@ async fn export_html_handler(Query(params): Query<ExportQuery>, State(buffer): S
     );
 
     let mut html = include_str!("server_index.html").to_string();
-    html = html.replace(r#"<script src="/static/chart.min.js"></script>"#, &format!("<script>{chart_js}</script>"));
+    html = html.replace(
+        r#"<script src="/static/chart.min.js"></script>"#,
+        &format!("<script>{chart_js}</script>"),
+    );
     html = html.replace("</head>", &format!("{static_script}</head>"));
 
-    (download_headers(&export_file_name("dashboard", &export_slug(&params), "html")), html)
+    (
+        download_headers(&export_file_name("dashboard", &export_slug(&params), "html")),
+        html,
+    )
 }
 
 /// The live buffer as JSON, for feeding the numbers to something else rather
 /// than looking at them.  Same shape as the data baked into a dashboard
 /// snapshot, so one parser handles both.
-async fn export_json_handler(Query(params): Query<ExportQuery>, State(buffer): State<Arc<DataBuffer>>) -> axum::response::Response {
+async fn export_json_handler(
+    Query(params): Query<ExportQuery>,
+    State(buffer): State<Arc<DataBuffer>>,
+) -> axum::response::Response {
     let metadata = buffer.get_metadata();
     let rows = select_buffer_data(&buffer, &params, metadata.system_info.start_time);
 
@@ -357,25 +402,38 @@ async fn export_json_handler(Query(params): Query<ExportQuery>, State(buffer): S
         Ok(body) => body,
         Err(e) => {
             error!("Failed to serialize live data: {e}");
-            return plain_text(StatusCode::INTERNAL_SERVER_ERROR, "Failed to serialize data".to_string());
+            return plain_text(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to serialize data".to_string(),
+            );
         }
     };
 
-    (json_download_headers(&export_file_name("data", &export_slug(&params), "json")), body).into_response()
+    (
+        json_download_headers(&export_file_name("data", &export_slug(&params), "json")),
+        body,
+    )
+        .into_response()
 }
 
 /// Plotly report - the same format the `convert` command produces.
 ///
 /// Rendered from the CSV file on disk, not from the live buffer, so it covers
 /// the whole recorded history no matter how small `--max-results` is.
-async fn export_report_handler(Query(params): Query<ExportQuery>, State(paths): State<Arc<ExportPaths>>) -> axum::response::Response {
+async fn export_report_handler(
+    Query(params): Query<ExportQuery>,
+    State(paths): State<Arc<ExportPaths>>,
+) -> axum::response::Response {
     // Parsing the CSV and rendering plotly are both heavy and fully synchronous,
     // so the whole job goes to a blocking thread.
     match tokio::task::spawn_blocking(move || build_report_export(&paths, &params)).await {
         Ok(Ok(file)) => (
             [
                 (axum::http::header::CONTENT_TYPE, file.content_type.to_string()),
-                (axum::http::header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", file.name)),
+                (
+                    axum::http::header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{}\"", file.name),
+                ),
             ],
             file.bytes,
         )
@@ -448,7 +506,10 @@ fn source_slug(path: &str) -> String {
 }
 
 fn replace_file_name(data_path: &str, file_name: &str) -> String {
-    std::path::Path::new(data_path).with_file_name(file_name).to_string_lossy().into_owned()
+    std::path::Path::new(data_path)
+        .with_file_name(file_name)
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn load_source(source: &ExportSource) -> Result<(CollectedItemModels, ConvertSettings), anyhow::Error> {
@@ -494,7 +555,11 @@ fn build_report_export(paths: &ExportPaths, params: &ExportQuery) -> Result<Expo
         if row_count(&subset) == 0 {
             return Err(anyhow::Error::msg("No data in the selected period"));
         }
-        info!("Building plotly report for {} points from {}", row_count(&subset), source.path);
+        info!(
+            "Building plotly report for {} points from {}",
+            row_count(&subset),
+            source.path
+        );
         return Ok(ExportFile {
             name: export_file_name("report", &format!("{}_{}", source.slug, export_slug(params)), "html"),
             content_type: "text/html; charset=utf-8",
@@ -574,7 +639,10 @@ fn zip_slug(params: &ExportQuery, source_count: usize, split: Option<&str>) -> S
 }
 
 fn row_count(model: &CollectedItemModels) -> usize {
-    model.collected_data.get(&DataType::SECONDS_SINCE_START).map_or(0, Vec::len)
+    model
+        .collected_data
+        .get(&DataType::SECONDS_SINCE_START)
+        .map_or(0, Vec::len)
 }
 
 fn distinct_periods(model: &CollectedItemModels, keep: &dyn Fn(f64) -> bool, split: &str) -> Vec<String> {
@@ -593,7 +661,10 @@ fn distinct_periods(model: &CollectedItemModels, keep: &dyn Fn(f64) -> bool, spl
 }
 
 fn export_file_name(kind: &str, slug: &str, extension: &str) -> String {
-    format!("system_info_{kind}_{slug}_{}.{extension}", Local::now().format("%Y-%m-%d_%H-%M-%S"))
+    format!(
+        "system_info_{kind}_{slug}_{}.{extension}",
+        Local::now().format("%Y-%m-%d_%H-%M-%S")
+    )
 }
 
 // ── session recording ─────────────────────────────────────────────────────────
@@ -609,7 +680,10 @@ async fn session_viewer_handler() -> impl IntoResponse {
     Html(include_str!("session_viewer.html"))
 }
 
-async fn session_start_handler(State(sessions): State<Arc<SessionService>>, Json(request): Json<StartRequest>) -> axum::response::Response {
+async fn session_start_handler(
+    State(sessions): State<Arc<SessionService>>,
+    Json(request): Json<StartRequest>,
+) -> axum::response::Response {
     match sessions.start(&request) {
         Ok(status) => (StatusCode::OK, Json(status)).into_response(),
         Err(StartError::Busy) => plain_text(StatusCode::CONFLICT, "A recording is already running".to_string()),
@@ -631,10 +705,14 @@ async fn session_status_handler(State(sessions): State<Arc<SessionService>>) -> 
 
 async fn session_list_handler(State(sessions): State<Arc<SessionService>>) -> axum::response::Response {
     // Each entry costs a small prefix read, so the scan goes to the blocking pool.
-    let listed = tokio::task::spawn_blocking(move || (sessions.store().list(), sessions.store().dir().display().to_string())).await;
+    let listed =
+        tokio::task::spawn_blocking(move || (sessions.store().list(), sessions.store().dir().display().to_string()))
+            .await;
 
     match listed {
-        Ok((sessions, directory)) => (StatusCode::OK, Json(SessionListResponse { sessions, directory })).into_response(),
+        Ok((sessions, directory)) => {
+            (StatusCode::OK, Json(SessionListResponse { sessions, directory })).into_response()
+        }
         Err(e) => {
             error!("Session listing failed: {e}");
             plain_text(StatusCode::INTERNAL_SERVER_ERROR, "Failed to list sessions".to_string())
@@ -668,10 +746,14 @@ async fn session_file_handler(
 
 /// The viewer with one recording baked in - a single file that works without
 /// this server.
-async fn session_export_handler(Path(name): Path<String>, State(sessions): State<Arc<SessionService>>) -> axum::response::Response {
+async fn session_export_handler(
+    Path(name): Path<String>,
+    State(sessions): State<Arc<SessionService>>,
+) -> axum::response::Response {
     let built = tokio::task::spawn_blocking(move || {
         let bytes = sessions.store().read_raw(&name)?;
-        let json = String::from_utf8(bytes).map_err(|e| anyhow::Error::msg(format!("Session file is not valid UTF-8: {e}")))?;
+        let json = String::from_utf8(bytes)
+            .map_err(|e| anyhow::Error::msg(format!("Session file is not valid UTF-8: {e}")))?;
         let file_name = format!("{}.html", name.trim_end_matches(".json"));
         Ok::<_, anyhow::Error>((file_name, build_standalone_html(&json)))
     })
@@ -682,7 +764,10 @@ async fn session_export_handler(Path(name): Path<String>, State(sessions): State
         Ok(Err(e)) => plain_text(StatusCode::NOT_FOUND, format!("{e}")),
         Err(e) => {
             error!("Session export task failed: {e}");
-            plain_text(StatusCode::INTERNAL_SERVER_ERROR, "Failed to build session viewer".to_string())
+            plain_text(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to build session viewer".to_string(),
+            )
         }
     }
 }

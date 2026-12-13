@@ -53,7 +53,20 @@ just full_install "cpu-usage-total memory-used memory-available" "/ /home"
 To remove it again: `sudo systemctl disable --now system-info-collector`.
 
 Installing on *another* Linux machine works the same way over ssh - `just full_send 192.168.1.50` for a normal x86_64
-machine, `just full_send_arm 192.168.1.60` for an ARM device reachable as root.
+machine, `just full_send_arm 192.168.1.60` for an ARM device reachable as root (32 or 64-bit is
+detected over ssh).
+
+### macOS - as a background service
+
+`just install_mac user@mac-host` builds the app on the Mac over ssh (cross-compiling needs Apple's SDK, so the Mac needs
+a Rust toolchain - or pass another Mac account that has one, `just install_mac user@mac-host builder@mac-host`) and
+installs a launchd daemon there: it starts on boot without anyone logging in, restarts when it exits, and runs as root,
+as only root sees other users' processes. It asks for the sudo password on the Mac once.
+
+Data goes to `/usr/local/system-info-collector/data.csv`, the log next to it, and the dashboard is at
+`http://mac-host:5998`. A locally built binary is only ad-hoc signed, so when the macOS firewall is on the install also
+allows it there - after every build, as the rule is tied to the signature. Ssh options for the Mac, e.g. another ssh
+config, go into `MAC_SSH_OPTS`. To remove it: `just uninstall_mac user@mac-host` (the data stays).
 
 ### Just the binary
 
@@ -112,17 +125,20 @@ Pick metrics with `-m`. The default is `cpu-usage-total memory-used`.
 | `network-total` | MiB | Cumulative bytes since the interface came up |
 | `disk-used`, `disk-available` | GiB | Needs `--disk <mount>` or `--all-disks` |
 | `disk-busy` | % | iostat's `%util`. Linux only. On NVMe it reaches 100% long before the drive is saturated - read it next to the throughput columns |
-| `disk-read`, `disk-write` | MiB/s | Linux only |
-| `gpu-utilization`, `gpu-memory-used`, `gpu-temperature` | %, MiB, °C | NVIDIA via NVML, AMD and Intel via sysfs. Multiple GPUs supported |
+| `disk-read`, `disk-write` | MiB/s | Linux and macOS (the whole physical disk behind an APFS volume) |
+| `gpu-utilization`, `gpu-memory-used`, `gpu-temperature` | %, MiB, °C | NVIDIA via NVML, AMD and Intel via sysfs, Apple via IOKit (utilization only - its memory is the system's). Multiple GPUs supported |
+| `ping-latency` | ms | Average ICMP round trip per `--ping-target` within one row. Linux and macOS. Empty when nothing came back |
+| `ping-loss` | % | Share of echo requests with no reply within `--ping-timeout`. Linux and macOS |
 
-A named process can be tracked too - its CPU and memory land in their own columns:
+Named processes can be tracked too - their CPU and memory land in their own columns:
 
 ```
 ./system_info_collector collect -e "FIREFOX|firefox" -e "Event Handler|/usr/bin/event_handler"
 ```
 
-The part before `|` is the label used in charts, the part after is matched against the command line. Only the first
-matching process is tracked; `-1` in the chart means it was not running at that moment.
+The part before `|` is the label used in charts, the part after is matched against the command line. Every matching
+process counts, summed, including ones started later; the collector itself and whatever started it (`sudo`, a shell,
+systemd) are left out, as their command lines contain the pattern. A gap in the chart means nothing matched then.
 
 ### Choosing disks and interfaces
 
@@ -137,6 +153,24 @@ available before deciding:
 
 Charts and tables label each one with what it actually is - `/home (nvme1n1 915 GB)`, `wlan0 (WiFi - Wi-Fi 6 AX201)` -
 not `DISK_0` and `NET_0`.
+
+### Pinging
+
+`ping-latency` and `ping-loss` ping `gateway 1.1.1.1 8.8.8.8` by default. `gateway` is the current default gateway,
+re-read every 10 s, so a slow LAN or Wi-Fi can be told apart from a slow internet connection. Pass `--ping-target`
+to replace the list:
+
+```
+./system_info_collector collect -m ping-latency ping-loss --ping-target gateway 1.1.1.1 my-server.local
+```
+
+A request goes out every `--ping-interval` seconds (0.5) and counts as lost after `--ping-timeout` (2.0). Each row
+holds the requests answered or timed out since the previous one, so with `-c 1` the loss moves in 50% steps.
+
+Pinging needs an ICMP socket: either `net.ipv4.ping_group_range` covering your group (the default on most desktop
+distributions) or `CAP_NET_RAW` (root, or `sudo setcap cap_net_raw+ep ./system_info_collector`). Without either the
+ping columns are left out of the file and the live dashboard shows a warning. macOS allows unprivileged ICMP sockets, so
+there it needs nothing.
 
 ## Live dashboard
 
@@ -228,8 +262,10 @@ SECONDS_SINCE_START,CPU_USAGE_TOTAL,MEMORY_USED,NET_0_RX_BPS,NET_0_TX_BPS,DISK_0
 ```
 
 Empty means "same as the row above" - that is compact mode, on by default, and the reader fills the values back in.
+Per-core CPU is compacted per core too: `4;;;2` repeats cores 2 and 3 from the row above.
 Turn it off with `--no-compact` if you want to process the file with something else. A `-1` means the value could not
-be measured, which for a tracked process means it was not running.
+be measured - a tracked process that was not running, a GPU figure the driver does not expose - and charts leave a gap
+there.
 
 Nothing is ever overwritten. When a run starts, an existing data file is kept as a backup (`--backup-number`, 5 by
 default), and when a file grows past `--maximum-data-file-size-mb` (200 MB) it is rotated aside and a new one started.
@@ -267,7 +303,9 @@ sudo systemctl status system-info-collector
 ## OS support
 
 Linux is fully supported and gets the most detail, because several things are read straight from `/proc`. macOS works
-too, except for disk activity and the `/proc`-based parts of process sessions. On Windows per-process CPU and memory
+too, except for disk busy time, GPU memory and temperature and the `/proc`-based parts of process sessions; `--all-networks` keeps only the
+hardware ports with a vendor MAC address (Ethernet, Wi-Fi, USB adapters), not the dozens of tunnel, AirDrop and
+Thunderbolt bridge interfaces macOS creates. On Windows per-process CPU and memory
 are not collected; everything else works.
 
 ## Resource use
@@ -319,10 +357,9 @@ frames behind skips to the newest data instead of replaying the backlog.
 <details>
 <summary>Session sampling rate, and what a recording cannot see</summary>
 
-The maximum rate is 4 Hz, and a higher `--hz` is rejected rather than accepted. `sysinfo` will not re-read `/proc/stat`
-more often than every 200 ms while still refreshing each process's counters, so a faster rate would divide per-process
-CPU by a stale denominator - numbers that stay plausible while being wrong. Sampling exactly at that floor is not safe
-either: the check is against the wall clock, so a 5 Hz tick clears it only about half the time.
+The maximum rate is 4 Hz, and a higher `--hz` is rejected rather than accepted. The kernel counts per-process CPU in
+clock ticks of 10 ms, so one sample can only resolve CPU in steps of 10 ms over its own length - 4% of a core at 4 Hz,
+10% at 10 Hz. A faster rate makes every figure coarser rather than more detailed.
 
 A process living less than one sampling interval is never observed directly. It is usually still visible, because Linux
 folds a reaped child's I/O into its parent - the bytes surface against whatever spawned it. Where the child *was*
@@ -342,6 +379,23 @@ a custom Yocto Linux build. Grafana and friends were either too heavy or wanted 
 avoid.
 
 </details>
+
+## Libraries and benchmarking
+
+The measuring and reporting code is split into crates that can be used on their own:
+
+| Crate | What it is for |
+| --- | --- |
+| [`system_info_probe`](crates/system_info_probe) | Sampling processes, CPU, memory, disks, network, GPUs and ping - from a plain thread or on tokio. Follows a process tree or every process matching a pattern, including ones started later, and counts the CPU of children too short-lived to sample |
+| [`system_info_report`](crates/system_info_report) | Summaries, tables (terminal, Markdown, TSV, CSV), CSV and JSON export, SVG and interactive HTML charts, and benchmarks over repeated runs |
+| [`system_info_bench`](crates/system_info_bench) | A small command-line tool on top of both: measure a command or a running process, or a matrix of variants from a TOML file, with numbers read from the program's own output |
+
+They are not on crates.io; depend on them from git, pinned to a commit or a tag:
+
+```toml
+[dependencies]
+system_info_probe = { git = "https://github.com/qarmin/system-info-collector", rev = "<commit>" }
+```
 
 ## Contributing and development
 
@@ -364,3 +418,10 @@ MIT License
 Copyright (c) 2023-2026 Rafał Mikrut and contributors
 
 > **Note:** this project was developed with AI assistance (Claude Code).
+
+## Documentation
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- [`docs/DECISIONS.md`](docs/DECISIONS.md)
+- [`docs/EXTERNAL_DEPS.md`](docs/EXTERNAL_DEPS.md)
+- [`docs/TODO.md`](docs/TODO.md)

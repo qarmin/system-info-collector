@@ -1,15 +1,16 @@
-use std::collections::{BTreeSet, HashMap};
-use std::fs;
-use std::path::Path;
-use std::sync::Mutex;
-use std::time::SystemTime;
+use std::{
+    collections::{BTreeSet, HashMap},
+    fs,
+    path::Path,
+    sync::Mutex,
+    time::SystemTime,
+};
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use log::warn;
 use serde::Serialize;
-use system_info_collector_core::workers::file_writer::is_rotated_filename;
 
-use crate::converting::csv_file_loader::scan_timestamps;
+use crate::{collector::workers::file_writer::is_rotated_filename, converting::csv_file_loader::scan_timestamps};
 
 pub const CURRENT: &str = "current";
 pub const PREVIOUS_RUN: &str = "previous run";
@@ -111,9 +112,11 @@ pub fn list_sources(data_path: &str, cache: &SourceCache) -> Vec<DataSource> {
         .collect();
 
     sources.sort_by(|a, b| {
-        b.current
-            .cmp(&a.current)
-            .then(b.last_timestamp.partial_cmp(&a.last_timestamp).unwrap_or(std::cmp::Ordering::Equal))
+        b.current.cmp(&a.current).then(
+            b.last_timestamp
+                .partial_cmp(&a.last_timestamp)
+                .unwrap_or(std::cmp::Ordering::Equal),
+        )
     });
     sources
 }
@@ -129,12 +132,21 @@ pub fn resolve(data_path: &str, name: &str) -> Option<(String, &'static str)> {
 
 fn discover(data_path: &str) -> Vec<(String, &'static str)> {
     let path = Path::new(data_path);
-    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     let Some(current_name) = file_name_of(data_path) else {
         return vec![];
     };
-    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let extension = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let extension = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
 
     let mut found = Vec::new();
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {

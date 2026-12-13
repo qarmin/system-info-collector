@@ -8,29 +8,34 @@
 #![warn(clippy::dbg_macro)]
 #![warn(clippy::string_slice)]
 
-use std::sync::atomic::Ordering;
-use std::thread::available_parallelism;
-use std::{env, process};
+use std::{env, process, sync::atomic::Ordering, thread::available_parallelism};
 
 use handsome_logger::{ColorChoice, ConfigBuilder, TermLogger, TerminalMode};
 use log::{error, info, warn};
-use sysinfo::System;
-use system_info_collector_core::discovery::{DiscoveredInterface, list_real_disks, list_real_interfaces, mounted_filesystems};
-use system_info_collector_core::engine::CollectorEngine;
-use system_info_collector_core::enums::{DataType, SimpleDataCollectionMode, network_rate_columns};
-use system_info_collector_core::session_recorder::{SessionConfig, SessionProgress};
-use system_info_collector_core::settings::MAX_BUFFER_SAMPLES;
-use system_info_collector_core::workers::sysinfo_worker::bytes_to_mb;
+use system_info_probe::system::MachineInfo;
 
-use crate::cli::{Commands, parse_cli};
-use crate::converting::ploty_creator::load_results_and_save_plot;
-use crate::serving::data_buffer::{DataBuffer, DataPoint, SystemInfo, SystemMetadata};
-use crate::serving::server::ExportPaths;
-use crate::serving::session_service::SessionService;
-use crate::session_store::{SessionStore, build_standalone_html, write_session};
-use crate::settings::{build_collect_settings, build_convert_settings};
+use crate::{
+    cli::{Commands, parse_cli},
+    collector::{
+        discovery::{DiscoveredGpu, DiscoveredInterface, list_real_disks, list_real_interfaces, mounted_filesystems},
+        engine::CollectorEngine,
+        enums::{DataType, SimpleDataCollectionMode, network_rate_columns},
+        session_recorder::{SessionConfig, SessionProgress},
+        settings::MAX_BUFFER_SAMPLES,
+        workers::system_worker::bytes_to_mb,
+    },
+    converting::ploty_creator::load_results_and_save_plot,
+    serving::{
+        data_buffer::{DataBuffer, DataPoint, SystemInfo, SystemMetadata},
+        server::ExportPaths,
+        session_service::SessionService,
+    },
+    session_store::{SessionStore, build_standalone_html, write_session},
+    settings::{build_collect_settings, build_convert_settings},
+};
 
 mod cli;
+mod collector;
 mod converting;
 mod serving;
 mod session_store;
@@ -64,30 +69,21 @@ async fn main() {
             let convert_after = settings.convert_after;
 
             // Always collect and log system hardware info.
-            let mut meta_sys = System::new();
-            meta_sys.refresh_memory();
-            meta_sys.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
-
-            let cpu_logical_cores = meta_sys.cpus().len();
-            let cpu_physical_cores = sysinfo::System::physical_core_count().unwrap_or(0);
-            let cpu_model = meta_sys.cpus().first().map(|c| c.brand().to_string()).unwrap_or_default();
-            let total_memory_mb = bytes_to_mb(meta_sys.total_memory());
-            let total_swap_mb = bytes_to_mb(meta_sys.total_swap());
-
-            // `long_os_version` spells this "Linux (Ubuntu 24.04)", which reads oddly in a panel.
-            let os_name = match (System::name(), System::os_version()) {
-                (Some(name), Some(version)) => format!("{name} {version}"),
-                (Some(name), None) => name,
-                _ => System::long_os_version().unwrap_or_else(|| "Unknown".to_string()),
-            };
-            let kernel_version = System::kernel_version().unwrap_or_default();
-            let hostname = System::host_name().unwrap_or_default();
+            let machine = MachineInfo::read();
+            let cpu_logical_cores = machine.logical_cores;
+            let cpu_physical_cores = machine.physical_cores.unwrap_or(0);
+            let cpu_model = machine.cpu_model.unwrap_or_default();
+            let total_memory_mb = bytes_to_mb(machine.total_memory_bytes);
+            let total_swap_mb = bytes_to_mb(machine.total_swap_bytes);
+            let os_name = machine.os_name.unwrap_or_else(|| "Unknown".to_string());
+            let kernel_version = machine.kernel_version.unwrap_or_default();
+            let hostname = machine.hostname.unwrap_or_default();
 
             info!("OS: {os_name}, kernel {kernel_version}, host {hostname}");
             info!("CPU: {cpu_model}, {cpu_physical_cores} physical cores / {cpu_logical_cores} threads");
             info!("Memory: {total_memory_mb:.0} MB total RAM, {total_swap_mb:.0} MB swap");
 
-            // Create the engine — this runs hardware discovery exactly once.
+            // Create the engine - this runs hardware discovery exactly once.
             let engine = CollectorEngine::new(std::sync::Arc::clone(&settings));
 
             let mounted_disks = mounted_filesystems(&engine.discovery().disks);
@@ -98,8 +94,24 @@ async fn main() {
                 }
             }
 
-            let gpu_names: Vec<String> = engine.discovery().gpus.iter().map(|g| g.display_name().to_string()).collect();
-            let gpu_vram_mb: Vec<u64> = engine.discovery().gpus.iter().map(|g| g.vram_total_mb).collect();
+            let gpu_names: Vec<String> = engine
+                .discovery()
+                .gpus
+                .iter()
+                .map(|g| g.display_name().to_string())
+                .collect();
+            let gpu_vram_mb: Vec<u64> = engine
+                .discovery()
+                .gpus
+                .iter()
+                .map(DiscoveredGpu::vram_total_mb)
+                .collect();
+            let gpu_driver_versions: Vec<String> = engine
+                .discovery()
+                .gpus
+                .iter()
+                .map(|g| g.driver_version().to_string())
+                .collect();
             if gpu_names.is_empty() {
                 info!("GPU: none detected");
             } else {
@@ -131,8 +143,12 @@ async fn main() {
                 // Mirror the expanded per-GPU / per-interface column layout produced by
                 // file_writer, so the chart detector in the web UI finds the columns.
                 let mut data_types = vec![DataType::SECONDS_SINCE_START];
-                let has_rx = settings.collection_mode.contains(&SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC);
-                let has_tx = settings.collection_mode.contains(&SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC);
+                let has_rx = settings
+                    .collection_mode
+                    .contains(&SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC);
+                let has_tx = settings
+                    .collection_mode
+                    .contains(&SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC);
                 let mut network_rate_emitted = false;
                 for mode in &settings.collection_mode {
                     match mode {
@@ -151,17 +167,22 @@ async fn main() {
                                 data_types.push(DataType::GPU_N_TEMP_C((idx, name.clone())));
                             }
                         }
-                        SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC | SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC => {
+                        SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC
+                        | SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC => {
                             if !network_rate_emitted {
                                 network_rate_emitted = true;
-                                let ifaces = interfaces.iter().map(|iface| (iface.iface_index, iface.display_label()));
+                                let ifaces = interfaces
+                                    .iter()
+                                    .map(|iface| (iface.iface_index, iface.display_label()));
                                 data_types.extend(network_rate_columns(has_rx, has_tx, ifaces));
                             }
                         }
                         SimpleDataCollectionMode::NETWORK_TOTAL => {
                             for iface in &interfaces {
-                                data_types.push(DataType::NET_N_RX_TOTAL_MB((iface.iface_index, iface.display_label())));
-                                data_types.push(DataType::NET_N_TX_TOTAL_MB((iface.iface_index, iface.display_label())));
+                                data_types
+                                    .push(DataType::NET_N_RX_TOTAL_MB((iface.iface_index, iface.display_label())));
+                                data_types
+                                    .push(DataType::NET_N_TX_TOTAL_MB((iface.iface_index, iface.display_label())));
                             }
                         }
                         SimpleDataCollectionMode::DISK_USED => {
@@ -187,6 +208,16 @@ async fn main() {
                         SimpleDataCollectionMode::DISK_WRITE => {
                             for disk in &disks {
                                 data_types.push(DataType::DISK_N_WRITE_MBPS((disk.disk_index, disk.display_label())));
+                            }
+                        }
+                        SimpleDataCollectionMode::PING_LATENCY => {
+                            for target in &engine.discovery().ping_targets {
+                                data_types.push(DataType::PING_N_RTT_MS((target.ping_index, target.host.clone())));
+                            }
+                        }
+                        SimpleDataCollectionMode::PING_LOSS => {
+                            for target in &engine.discovery().ping_targets {
+                                data_types.push(DataType::PING_N_LOSS_PCT((target.ping_index, target.host.clone())));
                             }
                         }
                         SimpleDataCollectionMode::CPU_USAGE_TOTAL => data_types.push(DataType::CPU_USAGE_TOTAL),
@@ -223,6 +254,7 @@ async fn main() {
                         cpu_model: cpu_model.clone(),
                         gpu_names: gpu_names.clone(),
                         gpu_vram_mb: gpu_vram_mb.clone(),
+                        gpu_driver_versions,
                         mounted_disks,
                         net_labels: interfaces.iter().map(DiscoveredInterface::display_label).collect(),
                         start_time: settings.start_time,
@@ -232,6 +264,7 @@ async fn main() {
                     column_labels,
                     max_buffer_size: buffer_capacity,
                     check_interval: settings.check_interval,
+                    warnings: engine.discovery().warnings.clone(),
                 };
                 buffer.set_metadata(metadata);
 
@@ -247,9 +280,12 @@ async fn main() {
                 std::thread::spawn(move || {
                     info!("Starting HTTP server thread on port {port}");
                     let sessions = SessionService::new(SessionStore::new(&session_dir), env!("CARGO_PKG_VERSION"));
-                    let runtime = crate::serving::server::build_runtime().expect("Failed to create Tokio runtime for server");
+                    let runtime =
+                        crate::serving::server::build_runtime().expect("Failed to create Tokio runtime for server");
                     runtime.block_on(async move {
-                        if let Err(e) = crate::serving::server::start_server(port, server_buffer, export_paths, sessions).await {
+                        if let Err(e) =
+                            crate::serving::server::start_server(port, server_buffer, export_paths, sessions).await
+                        {
                             error!("Server error: {e}");
                         }
                     });
@@ -357,8 +393,10 @@ async fn run_session_command(args: cli::SessionArgs) -> Result<(), anyhow::Error
     let data = {
         let progress = std::sync::Arc::clone(&progress);
         let stop = std::sync::Arc::clone(&stop);
-        tokio::task::spawn_blocking(move || system_info_collector_core::session_recorder::record(config, &stop, &progress, env!("CARGO_PKG_VERSION")))
-            .await?
+        tokio::task::spawn_blocking(move || {
+            crate::collector::session_recorder::record(config, &stop, &progress, env!("CARGO_PKG_VERSION"))
+        })
+        .await?
     }?;
     reporter.abort();
 
@@ -389,7 +427,7 @@ async fn run_session_command(args: cli::SessionArgs) -> Result<(), anyhow::Error
 #[allow(unused_mut)]
 pub fn print_version_mode() {
     let debug_release = if cfg!(debug_assertions) { "debug" } else { "release" };
-    let processors = available_parallelism().map(std::num::NonZero::get).unwrap_or(1);
+    let processors = available_parallelism().map_or(1, std::num::NonZero::get);
     let info = os_info::get();
 
     let mut app_cpu_version = "Baseline";
