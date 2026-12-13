@@ -26,7 +26,10 @@ pub type ProbeResult<T> = Result<T, ProbeError>;
 impl ProbeError {
     #[cfg(target_os = "linux")]
     pub(crate) fn read(path: impl Into<PathBuf>, source: std::io::Error) -> Self {
-        Self::Read { path: path.into(), source }
+        Self::Read {
+            path: path.into(),
+            source,
+        }
     }
 
     #[cfg(target_os = "linux")]

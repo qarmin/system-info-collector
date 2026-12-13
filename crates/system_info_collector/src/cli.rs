@@ -1,7 +1,6 @@
-use crate::collector::enums::SimpleDataCollectionMode;
 use clap::{Parser, Subcommand};
 
-use crate::session_store::DEFAULT_SESSION_DIR;
+use crate::{collector::enums::SimpleDataCollectionMode, session_store::DEFAULT_SESSION_DIR};
 
 /// Plot-related settings shared between Collect and Convert commands.
 #[derive(Debug, clap::Args, Clone)]
@@ -15,7 +14,13 @@ pub struct PlotArgs {
     )]
     pub plot_path: String,
 
-    #[arg(short = 'w', long, default_value = "1700", value_name = "WIDTH", help = "Width of generated plot.")]
+    #[arg(
+        short = 'w',
+        long,
+        default_value = "1700",
+        value_name = "WIDTH",
+        help = "Width of generated plot."
+    )]
     pub plot_width: u32,
 
     #[arg(
@@ -27,7 +32,13 @@ pub struct PlotArgs {
     )]
     pub plot_height: u32,
 
-    #[arg(short = 'z', long, default_value = "false", value_name = "WHITE_PLOT_MODE", help = "White plot mode.")]
+    #[arg(
+        short = 'z',
+        long,
+        default_value = "false",
+        value_name = "WHITE_PLOT_MODE",
+        help = "White plot mode."
+    )]
     pub white_plot_mode: bool,
 
     #[arg(
@@ -51,6 +62,7 @@ pub struct Args {
 }
 
 #[derive(Subcommand, Debug)]
+#[expect(clippy::large_enum_variant, reason = "parsed once at startup")]
 pub enum Commands {
     Collect(CollectArgs),
     Convert(ConvertArgs),
@@ -86,7 +98,12 @@ pub struct SessionArgs {
     )]
     pub session_dir: String,
 
-    #[arg(short, long, value_name = "FILE", help = "Write the recording here instead of into --session-dir.")]
+    #[arg(
+        short,
+        long,
+        value_name = "FILE",
+        help = "Write the recording here instead of into --session-dir."
+    )]
     pub output: Option<String>,
 
     #[arg(
@@ -297,10 +314,18 @@ pub struct CollectArgs {
     pub disk_exclude: Vec<String>,
 
     // ── Network interface selection ───────────────────────────────────────────
-    #[arg(long, value_name = "INTERFACE", help = "Track a specific network interface (e.g. enp8s0). Repeatable.")]
+    #[arg(
+        long,
+        value_name = "INTERFACE",
+        help = "Track a specific network interface (e.g. enp8s0). Repeatable."
+    )]
     pub network: Vec<String>,
 
-    #[arg(long, default_value = "false", help = "Track all available non-virtual network interfaces.")]
+    #[arg(
+        long,
+        default_value = "false",
+        help = "Track all available non-virtual network interfaces."
+    )]
     pub all_networks: bool,
 
     #[arg(long, default_value = "false", help = "List available network interfaces and exit.")]

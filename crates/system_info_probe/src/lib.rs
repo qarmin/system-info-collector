@@ -54,7 +54,10 @@ pub mod gpu;
 pub mod measure;
 #[cfg(feature = "network")]
 pub mod network;
-#[cfg(all(target_os = "linux", any(feature = "network", feature = "gpu-amd", feature = "gpu-intel")))]
+#[cfg(all(
+    target_os = "linux",
+    any(feature = "network", feature = "gpu-amd", feature = "gpu-intel")
+))]
 mod pci;
 #[cfg(feature = "ping")]
 pub mod ping;

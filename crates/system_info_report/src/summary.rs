@@ -1,10 +1,14 @@
 use std::time::Duration;
 
-use system_info_probe::process::{IoCounters, ProcessKey};
-use system_info_probe::recording::Recording;
+use system_info_probe::{
+    process::{IoCounters, ProcessKey},
+    recording::Recording,
+};
 
-use crate::stats::Stats;
-use crate::table::{Cell, Table};
+use crate::{
+    stats::Stats,
+    table::{Cell, Table},
+};
 
 /// What one group of processes consumed over a whole recording.
 #[derive(Clone, Debug, PartialEq)]
@@ -80,7 +84,9 @@ impl Summary {
             ticks: recording.ticks.len(),
             logical_cores: recording.logical_cores,
             system: system(recording),
-            groups: (0..recording.groups.len()).map(|index| group(recording, index)).collect(),
+            groups: (0..recording.groups.len())
+                .map(|index| group(recording, index))
+                .collect(),
             processes: processes(recording),
         }
     }
@@ -95,14 +101,23 @@ fn sum_io(values: impl Iterator<Item = Option<IoCounters>>) -> Option<IoCounters
 }
 
 fn group(recording: &Recording, index: usize) -> GroupSummary {
-    let usages = || recording.ticks.iter().filter_map(move |t| t.groups.get(index).map(|g| (t, g)));
+    let usages = || {
+        recording
+            .ticks
+            .iter()
+            .filter_map(move |t| t.groups.get(index).map(|g| (t, g)))
+    };
     GroupSummary {
         name: recording.groups[index].clone(),
         duration: recording.duration(),
         cpu_time: usages().map(|(_, g)| g.total_cpu_time()).sum(),
         reaped_cpu_time: usages().map(|(_, g)| g.reaped_cpu_time).sum(),
         cpu_percent: Stats::of(usages().map(|(t, g)| t.cpu_percent_of_core(g.total_cpu_time()))),
-        rss_bytes: Stats::of(usages().filter(|(_, g)| g.processes > 0).map(|(_, g)| g.rss_bytes as f64)),
+        rss_bytes: Stats::of(
+            usages()
+                .filter(|(_, g)| g.processes > 0)
+                .map(|(_, g)| g.rss_bytes as f64),
+        ),
         peak_rss_bytes_sum: usages().filter_map(|(_, g)| g.peak_rss_bytes_sum).max(),
         io: sum_io(usages().map(|(_, g)| g.io)),
         inherited_io: sum_io(usages().map(|(_, g)| g.inherited_io)),
@@ -113,12 +128,29 @@ fn group(recording: &Recording, index: usize) -> GroupSummary {
 }
 
 fn system(recording: &Recording) -> Option<SystemSummary> {
-    let cpu = Stats::of(recording.ticks.iter().filter_map(|t| t.cpu.as_ref()).map(|c| f64::from(c.total_percent)));
-    let memory = Stats::of(recording.ticks.iter().filter_map(|t| t.memory).map(|m| m.used_bytes as f64));
+    let cpu = Stats::of(
+        recording
+            .ticks
+            .iter()
+            .filter_map(|t| t.cpu.as_ref())
+            .map(|c| f64::from(c.total_percent)),
+    );
+    let memory = Stats::of(
+        recording
+            .ticks
+            .iter()
+            .filter_map(|t| t.memory)
+            .map(|m| m.used_bytes as f64),
+    );
     (cpu.is_some() || memory.is_some()).then(|| SystemSummary {
         cpu_percent: cpu,
         memory_used_bytes: memory,
-        memory_total_bytes: recording.ticks.iter().rev().find_map(|t| t.memory).map(|m| m.total_bytes),
+        memory_total_bytes: recording
+            .ticks
+            .iter()
+            .rev()
+            .find_map(|t| t.memory)
+            .map(|m| m.total_bytes),
     })
 }
 
@@ -128,7 +160,12 @@ fn processes(recording: &Recording) -> Vec<ProcessSummary> {
         .values()
         .map(|process| {
             let key = process.info.key;
-            let ticks = || recording.ticks.iter().filter_map(move |t| t.processes.get(&key).map(|p| (t, p)));
+            let ticks = || {
+                recording
+                    .ticks
+                    .iter()
+                    .filter_map(move |t| t.processes.get(&key).map(|p| (t, p)))
+            };
             ProcessSummary {
                 key,
                 name: process.info.name.clone(),
@@ -162,7 +199,8 @@ impl Summary {
     /// One row per group.  CPU 100% means one core; `peak rss` sums each member's own peak.
     pub fn groups_table(&self) -> Table {
         let mut table = Table::new([
-            "group", "cpu avg", "cpu p95", "cpu max", "cpu time", "rss avg", "rss max", "peak rss", "written", "procs", "started", "exited",
+            "group", "cpu avg", "cpu p95", "cpu max", "cpu time", "rss avg", "rss max", "peak rss", "written", "procs",
+            "started", "exited",
         ])
         .with_title(format!("Groups over {}", crate::table::human_duration(self.duration)));
         for group in &self.groups {
@@ -220,7 +258,12 @@ impl Summary {
             ]);
         }
         if let Some(memory) = system.memory_used_bytes {
-            table.push(vec![Cell::text("memory used"), bytes(memory.mean), bytes(memory.p95), bytes(memory.max)]);
+            table.push(vec![
+                Cell::text("memory used"),
+                bytes(memory.mean),
+                bytes(memory.p95),
+                bytes(memory.max),
+            ]);
         }
         Some(table)
     }

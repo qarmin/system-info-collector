@@ -1,16 +1,27 @@
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use log::info;
 use system_info_probe::network::NetworkSampler;
 
-use crate::collector::discovery::RuntimeDiscovery;
-use crate::collector::settings::CollectSettings;
-use crate::collector::shared_state::{NetworkInterfaceSnapshot, SharedState};
+use crate::collector::{
+    discovery::RuntimeDiscovery,
+    settings::CollectSettings,
+    shared_state::{NetworkInterfaceSnapshot, SharedState},
+};
 
 /// Traffic of each discovered interface, into `state.latest_networks[iface_index]`.
-pub async fn run(settings: Arc<CollectSettings>, state: Arc<RwLock<SharedState>>, shutdown: Arc<AtomicBool>, discovery: Arc<RuntimeDiscovery>) {
+pub async fn run(
+    settings: Arc<CollectSettings>,
+    state: Arc<RwLock<SharedState>>,
+    shutdown: Arc<AtomicBool>,
+    discovery: Arc<RuntimeDiscovery>,
+) {
     let mut sampler = NetworkSampler::new(discovery.interfaces.iter().map(|i| i.interface.clone()).collect());
     let interval_ms = (settings.network_interval_secs * 1000.0) as u64;
     let mut interval = tokio::time::interval(Duration::from_millis(interval_ms.max(50)));

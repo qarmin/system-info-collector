@@ -5,8 +5,13 @@ on:
   schedule:
     - cron: '0 0 * * 2'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.head.repo.full_name != github.repository && github.event.pull_request.number || github.run_id) || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/main' }}
+
 jobs:
   full_ci:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       matrix:
         os: [ ubuntu-22.04, macos-latest, windows-latest ]
@@ -33,9 +38,9 @@ jobs:
           cargo check --examples
           cargo check --examples --all-features
 
-      - name: Clippy pedantic
+      - name: Clippy
         run: |
-          cargo clippy -- -W clippy::pedantic -A clippy::struct-excessive-bools -A clippy::cast_lossless -A clippy::cast-sign-loss  -Aclippy::cast-possible-wrap -Aclippy::cast-precision-loss -Aclippy::module-name-repetitions -Aclippy::cast_possible_truncation
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
         if: ${{ matrix.type == 'stable' }}
 
       - name: Test
@@ -46,15 +51,3 @@ jobs:
       - name: Doc
         run: |
           cargo doc
-
-      - name: Cargo release
-        run: |
-          cargo build --release
-
-      - name: Store artifacts
-        uses: actions/upload-artifact@v6
-        with:
-          name: system_info_collector-${{ matrix.os }}-${{ matrix.toolchain }}
-          path: |
-            target/release/system_info_collector.exe
-            target/release/system_info_collector

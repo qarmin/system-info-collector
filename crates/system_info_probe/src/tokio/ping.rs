@@ -1,13 +1,16 @@
-use std::net::IpAddr;
-use std::time::Duration;
+use std::{net::IpAddr, time::Duration};
 
 use socket2::Socket;
-use tokio::io::unix::AsyncFd;
-use tokio::time::Instant;
+use tokio::{io::unix::AsyncFd, time::Instant};
 
-use crate::error::{ProbeError, ProbeResult};
-use crate::ping::icmp::{self, Echoes, Family};
-use crate::ping::{PingTarget, default_gateway, prefer_ipv4, socket_error_hint};
+use crate::{
+    error::{ProbeError, ProbeResult},
+    ping::{
+        PingTarget, default_gateway,
+        icmp::{self, Echoes, Family},
+        prefer_ipv4, socket_error_hint,
+    },
+};
 
 struct IcmpSocket {
     fd: AsyncFd<Socket>,
@@ -34,7 +37,8 @@ pub struct AsyncPinger {
 impl AsyncPinger {
     /// Must be called inside a tokio runtime.
     pub fn new() -> ProbeResult<Self> {
-        let v4 = IcmpSocket::open(Family::V4).map_err(|e| ProbeError::InvalidConfig(format!("Ping unavailable - {}", socket_error_hint(&e))))?;
+        let v4 = IcmpSocket::open(Family::V4)
+            .map_err(|e| ProbeError::InvalidConfig(format!("Ping unavailable - {}", socket_error_hint(&e))))?;
         Ok(Self {
             v4,
             v6: None,
@@ -45,13 +49,19 @@ impl AsyncPinger {
     /// Round trip per address, `None` for no reply within `timeout`; takes at most `timeout`.
     pub async fn ping_all(&mut self, addresses: &[IpAddr], timeout: Duration) -> Vec<Option<Duration>> {
         let mut results = vec![None; addresses.len()];
-        self.ping_each(addresses, timeout, |index, rtt| results[index] = rtt).await;
+        self.ping_each(addresses, timeout, |index, rtt| results[index] = rtt)
+            .await;
         results
     }
 
     /// Like [`Self::ping_all`], but hands over each result as soon as it is known - a reply the
     /// moment it arrives, a loss at the timeout - so a slow target does not delay the rest.
-    pub async fn ping_each(&mut self, addresses: &[IpAddr], timeout: Duration, mut on_result: impl FnMut(usize, Option<Duration>)) {
+    pub async fn ping_each(
+        &mut self,
+        addresses: &[IpAddr],
+        timeout: Duration,
+        mut on_result: impl FnMut(usize, Option<Duration>),
+    ) {
         self.echoes.clear();
         for (index, address) in addresses.iter().enumerate() {
             let family = Family::of(*address);
@@ -60,7 +70,9 @@ impl AsyncPinger {
                 Family::V6 => {
                     let opened = self.v6.get_or_insert_with(|| {
                         IcmpSocket::open(Family::V6)
-                            .inspect_err(|e| log::warn!("Could not open an ICMPv6 socket ({e}), IPv6 targets will show as lost"))
+                            .inspect_err(|e| {
+                                log::warn!("Could not open an ICMPv6 socket ({e}), IPv6 targets will show as lost")
+                            })
                             .map_err(|e| e.to_string())
                     });
                     let Ok(socket) = opened.as_ref() else {
@@ -138,7 +150,9 @@ mod tests {
         let localhost: IpAddr = "127.0.0.1".parse().expect("valid");
         let unroutable: IpAddr = "192.0.2.1".parse().expect("valid");
         let started = std::time::Instant::now();
-        let rtts = pinger.ping_all(&[localhost, unroutable, localhost], Duration::from_millis(400)).await;
+        let rtts = pinger
+            .ping_all(&[localhost, unroutable, localhost], Duration::from_millis(400))
+            .await;
         assert!(rtts[0].is_some() && rtts[2].is_some(), "{rtts:?}");
         assert_eq!(rtts[1], None);
         assert!(started.elapsed() < Duration::from_secs(2));
@@ -158,13 +172,20 @@ mod tests {
         assert_eq!(arrivals.len(), 2, "{arrivals:?}");
         assert_eq!((arrivals[0].0, arrivals[0].1), (1, true), "localhost first");
         assert!(arrivals[0].2 < Duration::from_millis(400), "{arrivals:?}");
-        assert_eq!((arrivals[1].0, arrivals[1].1), (0, false), "the unroutable one at the timeout");
+        assert_eq!(
+            (arrivals[1].0, arrivals[1].1),
+            (0, false),
+            "the unroutable one at the timeout"
+        );
     }
 
     #[tokio::test]
     async fn resolves_addresses_and_localhost() {
         let ip: IpAddr = "10.1.2.3".parse().expect("valid");
-        assert_eq!(resolve(&PingTarget::Address(ip), Duration::from_secs(1)).await, Some(ip));
+        assert_eq!(
+            resolve(&PingTarget::Address(ip), Duration::from_secs(1)).await,
+            Some(ip)
+        );
         assert!(
             resolve(&PingTarget::Host("localhost".to_string()), Duration::from_secs(2))
                 .await

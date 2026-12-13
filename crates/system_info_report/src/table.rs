@@ -1,5 +1,4 @@
-use std::fmt::Write as _;
-use std::time::Duration;
+use std::{fmt::Write as _, time::Duration};
 
 /// A value in a table.  Terminal and Markdown show it for people (`12.3 MiB`), TSV and CSV
 /// write the bare number with the unit moved into the column header.
@@ -171,7 +170,11 @@ impl Table {
 
     fn human_grid(&self) -> Vec<Vec<String>> {
         (0..self.rows.len())
-            .map(|row| (0..self.headers.len()).map(|column| self.cell(row, column).human()).collect())
+            .map(|row| {
+                (0..self.headers.len())
+                    .map(|column| self.cell(row, column).human())
+                    .collect()
+            })
             .collect()
     }
 
@@ -238,7 +241,8 @@ impl Table {
 
     fn delimited(&self, separator: char) -> String {
         let field = |text: &str| -> String {
-            let needs_quotes = text.contains(separator) || text.contains('"') || text.contains('\n') || text.contains('\r');
+            let needs_quotes =
+                text.contains(separator) || text.contains('"') || text.contains('\n') || text.contains('\r');
             match (separator, needs_quotes) {
                 (',', true) => format!("\"{}\"", text.replace('"', "\"\"")),
                 (_, true) => text.replace(['\t', '\n', '\r'], " "),
@@ -257,7 +261,9 @@ impl Table {
         let mut out = headers.join(&separator.to_string());
         out.push('\n');
         for row in 0..self.rows.len() {
-            let cells: Vec<String> = (0..self.headers.len()).map(|column| field(&self.cell(row, column).raw())).collect();
+            let cells: Vec<String> = (0..self.headers.len())
+                .map(|column| field(&self.cell(row, column).raw()))
+                .collect();
             out.push_str(&cells.join(&separator.to_string()));
             out.push('\n');
         }
@@ -311,7 +317,10 @@ mod tests {
         assert_eq!(lines[0], "name,cpu [%],rss [B],time [s]");
         assert_eq!(lines[1], "egui,12.35,5242880,1.5");
         assert_eq!(lines[2], "\"a, \"\"quoted\"\" | name\",3,,0.25");
-        assert_eq!(sample().render(TableFormat::Tsv).lines().nth(1), Some("egui\t12.35\t5242880\t1.5"));
+        assert_eq!(
+            sample().render(TableFormat::Tsv).lines().nth(1),
+            Some("egui\t12.35\t5242880\t1.5")
+        );
     }
 
     #[test]

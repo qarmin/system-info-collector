@@ -4,7 +4,9 @@
 use serde::Deserialize;
 use strum::{Display, EnumIter, EnumString};
 
-#[derive(Clone, EnumString, EnumIter, Debug, Eq, PartialEq, Default, Display, Deserialize, Hash, Copy, clap::ValueEnum)]
+#[derive(
+    Clone, EnumString, EnumIter, Debug, Eq, PartialEq, Default, Display, Deserialize, Hash, Copy, clap::ValueEnum,
+)]
 pub enum SimpleDataCollectionMode {
     #[default]
     CPU_USAGE_TOTAL,
@@ -58,7 +60,10 @@ impl SimpleDataCollectionMode {
     }
 
     pub fn is_gpu(self) -> bool {
-        matches!(self, Self::GPU_UTILIZATION | Self::GPU_MEMORY_USED | Self::GPU_TEMPERATURE)
+        matches!(
+            self,
+            Self::GPU_UTILIZATION | Self::GPU_MEMORY_USED | Self::GPU_TEMPERATURE
+        )
     }
 
     pub fn is_disk_space(self) -> bool {
@@ -95,7 +100,7 @@ pub enum DataType {
     MEMORY_USED,
     MEMORY_FREE,
     MEMORY_AVAILABLE,
-    // Static (legacy single-interface/GPU) — kept for backwards compatibility
+    // Static (legacy single-interface/GPU) - kept for backwards compatibility
     // with old CSV files that predate multi-GPU/multi-interface support.
     NETWORK_RX_BYTES_PER_SEC,
     NETWORK_TX_BYTES_PER_SEC,
@@ -232,7 +237,10 @@ impl DataType {
                     if parts.len() == 2
                         && let Ok(idx) = parts[0].parse::<usize>()
                     {
-                        let name = custom_names.get(&idx).cloned().unwrap_or_else(|| format!("custom{idx}"));
+                        let name = custom_names
+                            .get(&idx)
+                            .cloned()
+                            .unwrap_or_else(|| format!("custom{idx}"));
                         return match parts[1] {
                             "CPU" => Some(Self::CUSTOM_CPU((idx, name))),
                             "MEMORY" => Some(Self::CUSTOM_MEMORY((idx, name))),
@@ -324,7 +332,10 @@ impl DataType {
     }
 
     pub fn is_cpu(&self) -> bool {
-        matches!(self, Self::CPU_USAGE_TOTAL | Self::CPU_USAGE_PER_CORE | Self::CUSTOM_CPU(_))
+        matches!(
+            self,
+            Self::CPU_USAGE_TOTAL | Self::CPU_USAGE_PER_CORE | Self::CUSTOM_CPU(_)
+        )
     }
 
     /// RX/TX *rate* columns only (MB/s chart). See `is_network_total()` for the
@@ -332,7 +343,10 @@ impl DataType {
     pub fn is_network(&self) -> bool {
         matches!(
             self,
-            Self::NETWORK_RX_BYTES_PER_SEC | Self::NETWORK_TX_BYTES_PER_SEC | Self::NET_N_RX_BPS(_) | Self::NET_N_TX_BPS(_)
+            Self::NETWORK_RX_BYTES_PER_SEC
+                | Self::NETWORK_TX_BYTES_PER_SEC
+                | Self::NET_N_RX_BPS(_)
+                | Self::NET_N_TX_BPS(_)
         )
     }
 
@@ -432,7 +446,11 @@ impl DataType {
 /// instead of grouped by metric (rx0, rx1, tx0, tx1), regardless of which order
 /// `NETWORK_RX_BYTES_PER_SEC` / `NETWORK_TX_BYTES_PER_SEC` were requested in - keeps
 /// each interface's series adjacent in the CSV header and the GUI legend.
-pub fn network_rate_columns(has_rx: bool, has_tx: bool, interfaces: impl IntoIterator<Item = (usize, String)>) -> Vec<DataType> {
+pub fn network_rate_columns(
+    has_rx: bool,
+    has_tx: bool,
+    interfaces: impl IntoIterator<Item = (usize, String)>,
+) -> Vec<DataType> {
     let mut columns = Vec::new();
     for (idx, name) in interfaces {
         if has_rx {
@@ -445,7 +463,9 @@ pub fn network_rate_columns(has_rx: bool, has_tx: bool, interfaces: impl IntoIte
     columns
 }
 
-#[derive(Clone, EnumString, EnumIter, Debug, Eq, PartialEq, Default, Display, Deserialize, Hash, Copy, clap::ValueEnum)]
+#[derive(
+    Clone, EnumString, EnumIter, Debug, Eq, PartialEq, Default, Display, Deserialize, Hash, Copy, clap::ValueEnum,
+)]
 pub enum HeaderValues {
     #[default]
     MEMORY_TOTAL,
@@ -456,7 +476,9 @@ pub enum HeaderValues {
     UNIX_TIMESTAMP_START_TIME,
 }
 
-#[derive(Clone, EnumString, EnumIter, Debug, Eq, PartialEq, Default, Display, Deserialize, Hash, Copy, clap::ValueEnum)]
+#[derive(
+    Clone, EnumString, EnumIter, Debug, Eq, PartialEq, Default, Display, Deserialize, Hash, Copy, clap::ValueEnum,
+)]
 pub enum GeneralInfoGroup {
     #[default]
     CPU,

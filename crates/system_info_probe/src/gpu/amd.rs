@@ -53,7 +53,11 @@ impl AmdReader {
 
 /// The "edge" sensor (die edge, present on every AMD GPU) of the first hwmon, else its first sensor.
 fn temperature_input(device_path: &Path) -> Option<PathBuf> {
-    let mut hwmons: Vec<PathBuf> = std::fs::read_dir(device_path.join("hwmon")).ok()?.flatten().map(|e| e.path()).collect();
+    let mut hwmons: Vec<PathBuf> = std::fs::read_dir(device_path.join("hwmon"))
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     hwmons.sort();
     let hwmon = hwmons.into_iter().next()?;
     let mut buffer = String::new();

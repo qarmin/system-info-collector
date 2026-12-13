@@ -8,27 +8,31 @@
 #![warn(clippy::dbg_macro)]
 #![warn(clippy::string_slice)]
 
-use std::sync::atomic::Ordering;
-use std::thread::available_parallelism;
-use std::{env, process};
+use std::{env, process, sync::atomic::Ordering, thread::available_parallelism};
 
-use crate::collector::discovery::{DiscoveredGpu, DiscoveredInterface, list_real_disks, list_real_interfaces, mounted_filesystems};
-use crate::collector::engine::CollectorEngine;
-use crate::collector::enums::{DataType, SimpleDataCollectionMode, network_rate_columns};
-use crate::collector::session_recorder::{SessionConfig, SessionProgress};
-use crate::collector::settings::MAX_BUFFER_SAMPLES;
-use crate::collector::workers::system_worker::bytes_to_mb;
 use handsome_logger::{ColorChoice, ConfigBuilder, TermLogger, TerminalMode};
 use log::{error, info, warn};
 use system_info_probe::system::MachineInfo;
 
-use crate::cli::{Commands, parse_cli};
-use crate::converting::ploty_creator::load_results_and_save_plot;
-use crate::serving::data_buffer::{DataBuffer, DataPoint, SystemInfo, SystemMetadata};
-use crate::serving::server::ExportPaths;
-use crate::serving::session_service::SessionService;
-use crate::session_store::{SessionStore, build_standalone_html, write_session};
-use crate::settings::{build_collect_settings, build_convert_settings};
+use crate::{
+    cli::{Commands, parse_cli},
+    collector::{
+        discovery::{DiscoveredGpu, DiscoveredInterface, list_real_disks, list_real_interfaces, mounted_filesystems},
+        engine::CollectorEngine,
+        enums::{DataType, SimpleDataCollectionMode, network_rate_columns},
+        session_recorder::{SessionConfig, SessionProgress},
+        settings::MAX_BUFFER_SAMPLES,
+        workers::system_worker::bytes_to_mb,
+    },
+    converting::ploty_creator::load_results_and_save_plot,
+    serving::{
+        data_buffer::{DataBuffer, DataPoint, SystemInfo, SystemMetadata},
+        server::ExportPaths,
+        session_service::SessionService,
+    },
+    session_store::{SessionStore, build_standalone_html, write_session},
+    settings::{build_collect_settings, build_convert_settings},
+};
 
 mod cli;
 mod collector;
@@ -79,7 +83,7 @@ async fn main() {
             info!("CPU: {cpu_model}, {cpu_physical_cores} physical cores / {cpu_logical_cores} threads");
             info!("Memory: {total_memory_mb:.0} MB total RAM, {total_swap_mb:.0} MB swap");
 
-            // Create the engine — this runs hardware discovery exactly once.
+            // Create the engine - this runs hardware discovery exactly once.
             let engine = CollectorEngine::new(std::sync::Arc::clone(&settings));
 
             let mounted_disks = mounted_filesystems(&engine.discovery().disks);
@@ -90,9 +94,24 @@ async fn main() {
                 }
             }
 
-            let gpu_names: Vec<String> = engine.discovery().gpus.iter().map(|g| g.display_name().to_string()).collect();
-            let gpu_vram_mb: Vec<u64> = engine.discovery().gpus.iter().map(DiscoveredGpu::vram_total_mb).collect();
-            let gpu_driver_versions: Vec<String> = engine.discovery().gpus.iter().map(|g| g.driver_version().to_string()).collect();
+            let gpu_names: Vec<String> = engine
+                .discovery()
+                .gpus
+                .iter()
+                .map(|g| g.display_name().to_string())
+                .collect();
+            let gpu_vram_mb: Vec<u64> = engine
+                .discovery()
+                .gpus
+                .iter()
+                .map(DiscoveredGpu::vram_total_mb)
+                .collect();
+            let gpu_driver_versions: Vec<String> = engine
+                .discovery()
+                .gpus
+                .iter()
+                .map(|g| g.driver_version().to_string())
+                .collect();
             if gpu_names.is_empty() {
                 info!("GPU: none detected");
             } else {
@@ -124,8 +143,12 @@ async fn main() {
                 // Mirror the expanded per-GPU / per-interface column layout produced by
                 // file_writer, so the chart detector in the web UI finds the columns.
                 let mut data_types = vec![DataType::SECONDS_SINCE_START];
-                let has_rx = settings.collection_mode.contains(&SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC);
-                let has_tx = settings.collection_mode.contains(&SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC);
+                let has_rx = settings
+                    .collection_mode
+                    .contains(&SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC);
+                let has_tx = settings
+                    .collection_mode
+                    .contains(&SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC);
                 let mut network_rate_emitted = false;
                 for mode in &settings.collection_mode {
                     match mode {
@@ -144,17 +167,22 @@ async fn main() {
                                 data_types.push(DataType::GPU_N_TEMP_C((idx, name.clone())));
                             }
                         }
-                        SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC | SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC => {
+                        SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC
+                        | SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC => {
                             if !network_rate_emitted {
                                 network_rate_emitted = true;
-                                let ifaces = interfaces.iter().map(|iface| (iface.iface_index, iface.display_label()));
+                                let ifaces = interfaces
+                                    .iter()
+                                    .map(|iface| (iface.iface_index, iface.display_label()));
                                 data_types.extend(network_rate_columns(has_rx, has_tx, ifaces));
                             }
                         }
                         SimpleDataCollectionMode::NETWORK_TOTAL => {
                             for iface in &interfaces {
-                                data_types.push(DataType::NET_N_RX_TOTAL_MB((iface.iface_index, iface.display_label())));
-                                data_types.push(DataType::NET_N_TX_TOTAL_MB((iface.iface_index, iface.display_label())));
+                                data_types
+                                    .push(DataType::NET_N_RX_TOTAL_MB((iface.iface_index, iface.display_label())));
+                                data_types
+                                    .push(DataType::NET_N_TX_TOTAL_MB((iface.iface_index, iface.display_label())));
                             }
                         }
                         SimpleDataCollectionMode::DISK_USED => {
@@ -252,9 +280,12 @@ async fn main() {
                 std::thread::spawn(move || {
                     info!("Starting HTTP server thread on port {port}");
                     let sessions = SessionService::new(SessionStore::new(&session_dir), env!("CARGO_PKG_VERSION"));
-                    let runtime = crate::serving::server::build_runtime().expect("Failed to create Tokio runtime for server");
+                    let runtime =
+                        crate::serving::server::build_runtime().expect("Failed to create Tokio runtime for server");
                     runtime.block_on(async move {
-                        if let Err(e) = crate::serving::server::start_server(port, server_buffer, export_paths, sessions).await {
+                        if let Err(e) =
+                            crate::serving::server::start_server(port, server_buffer, export_paths, sessions).await
+                        {
                             error!("Server error: {e}");
                         }
                     });
@@ -362,7 +393,10 @@ async fn run_session_command(args: cli::SessionArgs) -> Result<(), anyhow::Error
     let data = {
         let progress = std::sync::Arc::clone(&progress);
         let stop = std::sync::Arc::clone(&stop);
-        tokio::task::spawn_blocking(move || crate::collector::session_recorder::record(config, &stop, &progress, env!("CARGO_PKG_VERSION"))).await?
+        tokio::task::spawn_blocking(move || {
+            crate::collector::session_recorder::record(config, &stop, &progress, env!("CARGO_PKG_VERSION"))
+        })
+        .await?
     }?;
     reporter.abort();
 
@@ -393,7 +427,7 @@ async fn run_session_command(args: cli::SessionArgs) -> Result<(), anyhow::Error
 #[allow(unused_mut)]
 pub fn print_version_mode() {
     let debug_release = if cfg!(debug_assertions) { "debug" } else { "release" };
-    let processors = available_parallelism().map(std::num::NonZero::get).unwrap_or(1);
+    let processors = available_parallelism().map_or(1, std::num::NonZero::get);
     let info = os_info::get();
 
     let mut app_cpu_version = "Baseline";

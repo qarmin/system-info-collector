@@ -11,23 +11,28 @@
 //! session loses the recording, which is an accepted trade for not writing
 //! continuously.
 
-use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
 use anyhow::Error;
 use log::{debug, info};
 use serde::{Deserialize, Serialize};
-use system_info_probe::disk::{self, DiskCounters};
-use system_info_probe::process::{
-    Coverage, DetailRefresh, IoCounters, ProcessDetail, ProcessInterval, ProcessKey, ProcessSampler, ProcessSamplerConfig,
+use system_info_probe::{
+    disk::{self, DiskCounters},
+    process::{
+        Coverage, DetailRefresh, IoCounters, ProcessDetail, ProcessInterval, ProcessKey, ProcessSampler,
+        ProcessSamplerConfig,
+    },
+    system::{MachineInfo, SystemSampler},
 };
-use system_info_probe::system::{MachineInfo, SystemSampler};
 
 pub const SESSION_FORMAT_VERSION: u32 = 1;
 
 /// Upper bound on the sampling rate.  Per-process CPU comes from `utime`/`stime`, which the
-/// kernel counts in clock ticks (10 ms at the usual USER_HZ of 100), so one sample can only
+/// kernel counts in clock ticks (10 ms at the usual `USER_HZ` of 100), so one sample can only
 /// tell CPU apart in steps of 10 ms over its own length: 4% of a core at 4 Hz, 10% at 10 Hz.
 /// Faster sampling makes every figure coarser rather than more detailed.
 pub const MAX_SESSION_HZ: f32 = 4.0;
@@ -180,7 +185,7 @@ pub struct DeviceTotals {
     pub written_bytes: u64,
     /// False for devices left out of the machine-wide totals because their
     /// traffic is already counted under another name - partitions, device-mapper
-    /// targets, software RAID and NVMe multipath aliases.
+    /// targets, software RAID and `NVMe` multipath aliases.
     pub counted: bool,
     /// Why it was skipped, for the cases where that is not obvious.
     pub skipped_because: Option<String>,
@@ -379,7 +384,12 @@ struct Tracked {
     last_fd_scan: Option<Instant>,
 }
 
-pub fn record(config: SessionConfig, stop: &AtomicBool, progress: &SessionProgress, app_version: &str) -> Result<SessionData, Error> {
+pub fn record(
+    config: SessionConfig,
+    stop: &AtomicBool,
+    progress: &SessionProgress,
+    app_version: &str,
+) -> Result<SessionData, Error> {
     config.validate()?;
 
     let interval = config.interval();
@@ -470,7 +480,12 @@ pub fn record(config: SessionConfig, stop: &AtomicBool, progress: &SessionProgre
                     pid: key.pid,
                     ppid: sample.ppid,
                     name: sample.info.name.clone(),
-                    exe: sample.info.exe.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+                    exe: sample
+                        .info
+                        .exe
+                        .as_ref()
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
                     cmd: sample.info.cmd_line(),
                     start_unix: sample.info.start_unix as u64,
                     kernel: sample.info.kernel_thread,
@@ -537,17 +552,39 @@ pub fn record(config: SessionConfig, stop: &AtomicBool, progress: &SessionProgre
         }
 
         tracked.retain(|key, _| current.processes.contains_key(key));
-        capture_writer_fds(&mut writers, &mut tracked, &mut fds, &mut path_ids, &mut paths, tick, refreshed_at);
+        capture_writer_fds(
+            &mut writers,
+            &mut tracked,
+            &mut fds,
+            &mut path_ids,
+            &mut paths,
+            tick,
+            refreshed_at,
+        );
 
-        system.t_ms.push(refreshed_at.duration_since(start_instant).as_millis() as u32);
         system
-            .cpu_pct
-            .push(current_system.cpu_usage_since(&previous_system).map_or(0.0, |u| u.total_percent));
-        system.mem_used_mb.push(current_system.memory.used_bytes as f32 / 1_048_576.0);
-        system.disk_read_mbs.push(bytes_per_sec_to_mbs(device_read, elapsed_secs));
-        system.disk_write_mbs.push(bytes_per_sec_to_mbs(device_written, elapsed_secs));
-        system.proc_wchar_mbs.push(bytes_per_sec_to_mbs(proc_wchar_total, elapsed_secs));
-        system.proc_written_mbs.push(bytes_per_sec_to_mbs(proc_written_total, elapsed_secs));
+            .t_ms
+            .push(refreshed_at.duration_since(start_instant).as_millis() as u32);
+        system.cpu_pct.push(
+            current_system
+                .cpu_usage_since(&previous_system)
+                .map_or(0.0, |u| u.total_percent),
+        );
+        system
+            .mem_used_mb
+            .push(current_system.memory.used_bytes as f32 / 1_048_576.0);
+        system
+            .disk_read_mbs
+            .push(bytes_per_sec_to_mbs(device_read, elapsed_secs));
+        system
+            .disk_write_mbs
+            .push(bytes_per_sec_to_mbs(device_written, elapsed_secs));
+        system
+            .proc_wchar_mbs
+            .push(bytes_per_sec_to_mbs(proc_wchar_total, elapsed_secs));
+        system
+            .proc_written_mbs
+            .push(bytes_per_sec_to_mbs(proc_written_total, elapsed_secs));
 
         previous = current;
         previous_system = current_system;
@@ -587,7 +624,11 @@ pub fn record(config: SessionConfig, stop: &AtomicBool, progress: &SessionProgre
     );
 
     let recorder_pid = std::process::id();
-    let recorder_uid = previous.processes.values().find(|p| p.pid() == recorder_pid).and_then(|p| p.info.uid);
+    let recorder_uid = previous
+        .processes
+        .values()
+        .find(|p| p.pid() == recorder_pid)
+        .and_then(|p| p.info.uid);
     Ok(SessionData {
         meta: SessionMeta {
             format_version: SESSION_FORMAT_VERSION,
@@ -650,7 +691,9 @@ fn sleep_until(deadline: Instant, stop: &AtomicBool) -> bool {
 }
 
 fn unix_now() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
 }
 
 fn bytes_per_sec_to_mbs(bytes: u64, elapsed_secs: f64) -> f32 {
@@ -719,9 +762,15 @@ fn read_writable_fd_paths(pid: u32) -> Vec<String> {
     };
     let mut out = Vec::new();
     for entry in entries.flatten().take(512) {
-        let Ok(target) = std::fs::read_link(entry.path()) else { continue };
+        let Ok(target) = std::fs::read_link(entry.path()) else {
+            continue;
+        };
         let path = target.to_string_lossy();
-        if path.starts_with('/') && !path.starts_with("/proc/") && !path.starts_with("/dev/") && !path.starts_with("/sys/") {
+        if path.starts_with('/')
+            && !path.starts_with("/proc/")
+            && !path.starts_with("/dev/")
+            && !path.starts_with("/sys/")
+        {
             let path = path.into_owned();
             if !out.contains(&path) {
                 out.push(path);
@@ -743,7 +792,10 @@ fn read_writable_fd_paths(_pid: u32) -> Vec<String> {
 ///
 /// Every line of `/proc/diskstats` is reported, counted or not, so the machine
 /// total can be audited afterwards.
-fn device_deltas(current: &HashMap<String, DiskCounters>, previous: &HashMap<String, DiskCounters>) -> Vec<(String, u64, u64)> {
+fn device_deltas(
+    current: &HashMap<String, DiskCounters>,
+    previous: &HashMap<String, DiskCounters>,
+) -> Vec<(String, u64, u64)> {
     let mut out = Vec::new();
     for (name, counters) in current {
         let Some(before) = previous.get(name) else { continue };
@@ -811,7 +863,9 @@ mod tests {
             duration_secs: 60.0,
             hz: 10.0,
         };
-        too_fast.validate().expect_err("10 Hz would make per-process CPU% too coarse");
+        too_fast
+            .validate()
+            .expect_err("10 Hz would make per-process CPU% too coarse");
         let ok = SessionConfig {
             duration_secs: 60.0,
             hz: MAX_SESSION_HZ,
@@ -853,20 +907,30 @@ mod tests {
     #[test]
     fn reports_every_device_that_moved_bytes() {
         let names = ["nvme0n1", "nvme0n1p3", "quiet0"];
-        let previous: HashMap<String, DiskCounters> = names.into_iter().map(|name| (name.to_string(), DiskCounters::default())).collect();
+        let previous: HashMap<String, DiskCounters> = names
+            .into_iter()
+            .map(|name| (name.to_string(), DiskCounters::default()))
+            .collect();
         let busy = DiskCounters {
             read_bytes: 2048 * 512,
             written_bytes: 4096 * 512,
             busy_ms: Some(0),
         };
-        let mut current: HashMap<String, DiskCounters> = ["nvme0n1", "nvme0n1p3"].into_iter().map(|name| (name.to_string(), busy)).collect();
+        let mut current: HashMap<String, DiskCounters> = ["nvme0n1", "nvme0n1p3"]
+            .into_iter()
+            .map(|name| (name.to_string(), busy))
+            .collect();
         current.insert("quiet0".to_string(), DiskCounters::default());
 
         let deltas = device_deltas(&current, &previous);
         // Idle devices are left out; both views of the busy one are reported so the
         // duplicate stays visible rather than being silently dropped.
         assert_eq!(deltas.len(), 2);
-        assert!(deltas.iter().all(|(_, read, written)| *read == 2048 * 512 && *written == 4096 * 512));
+        assert!(
+            deltas
+                .iter()
+                .all(|(_, read, written)| *read == 2048 * 512 && *written == 4096 * 512)
+        );
 
         let counted: u64 = deltas
             .iter()
@@ -909,7 +973,9 @@ mod tests {
             procs: vec![],
             samples: BTreeMap::new(),
             // Bulk that must stay unread for the prefix parse to be worth doing.
-            paths: (0..5_000).map(|i| format!("/home/user/some/long/path/file_{i}")).collect(),
+            paths: (0..5_000)
+                .map(|i| format!("/home/user/some/long/path/file_{i}"))
+                .collect(),
             fds: BTreeMap::new(),
         };
         let json = serde_json::to_vec(&data).expect("serializes");

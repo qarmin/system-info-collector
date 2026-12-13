@@ -1,5 +1,7 @@
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use super::{ProcessInfo, ProcessKey, ProcessSample, ProcessSnapshot};
 
@@ -156,7 +158,7 @@ impl Node {
             }
             Self::Tree { pid, root, members } => {
                 if root.is_none() {
-                    *root = snapshot.by_pid(*pid).map(|p| p.key());
+                    *root = snapshot.by_pid(*pid).map(super::ProcessSample::key);
                 }
                 let Some(root) = *root else { return };
                 members.retain(|key| snapshot.processes.contains_key(key));
@@ -204,8 +206,10 @@ impl Node {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-    use std::time::{Duration, Instant};
+    use std::{
+        collections::BTreeMap,
+        time::{Duration, Instant},
+    };
 
     use super::*;
     use crate::process::ProcessState;
@@ -266,7 +270,10 @@ mod tests {
     #[test]
     fn tree_keeps_orphans_after_the_root_exits() {
         let mut selection = Selection::new(Selector::Tree(10));
-        selection.update(&snapshot(vec![process(10, 1, 5, "app", &[]), process(11, 10, 7, "worker", &[])]));
+        selection.update(&snapshot(vec![
+            process(10, 1, 5, "app", &[]),
+            process(11, 10, 7, "worker", &[]),
+        ]));
         let orphaned = snapshot(vec![process(1, 0, 1, "init", &[]), process(11, 1, 7, "worker", &[])]);
         assert_eq!(pids(&selection.update(&orphaned)), vec![11]);
     }
@@ -274,7 +281,10 @@ mod tests {
     #[test]
     fn pid_is_not_confused_by_reuse() {
         let mut selection = Selection::new(Selector::Pid(10));
-        assert_eq!(pids(&selection.update(&snapshot(vec![process(10, 1, 5, "app", &[])]))), vec![10]);
+        assert_eq!(
+            pids(&selection.update(&snapshot(vec![process(10, 1, 5, "app", &[])]))),
+            vec![10]
+        );
         let reused = snapshot(vec![process(10, 1, 99, "stranger", &[])]);
         assert!(selection.update(&reused).is_empty());
     }
@@ -282,14 +292,24 @@ mod tests {
     #[test]
     fn pid_binds_once_it_appears() {
         let mut selection = Selection::new(Selector::Pid(10));
-        assert!(selection.update(&snapshot(vec![process(1, 0, 1, "init", &[])])).is_empty());
-        assert_eq!(pids(&selection.update(&snapshot(vec![process(10, 1, 5, "app", &[])]))), vec![10]);
+        assert!(
+            selection
+                .update(&snapshot(vec![process(1, 0, 1, "init", &[])]))
+                .is_empty()
+        );
+        assert_eq!(
+            pids(&selection.update(&snapshot(vec![process(10, 1, 5, "app", &[])]))),
+            vec![10]
+        );
     }
 
     #[test]
     fn pattern_matches_every_process_including_new_ones() {
         let mut selection = Selection::new(Selector::Pattern(Pattern::cmd_contains("--render")));
-        let first = snapshot(vec![process(20, 1, 3, "app", &["app", "--render"]), process(21, 1, 3, "app", &["app"])]);
+        let first = snapshot(vec![
+            process(20, 1, 3, "app", &["app", "--render"]),
+            process(21, 1, 3, "app", &["app"]),
+        ]);
         assert_eq!(pids(&selection.update(&first)), vec![20]);
         let second = snapshot(vec![
             process(20, 1, 3, "app", &["app", "--render"]),
@@ -302,7 +322,11 @@ mod tests {
     #[test]
     fn pattern_re_evaluates_after_exec() {
         let mut selection = Selection::new(Selector::Pattern(Pattern::name_is("target")));
-        assert!(selection.update(&snapshot(vec![process(30, 1, 3, "sh", &["sh"])])).is_empty());
+        assert!(
+            selection
+                .update(&snapshot(vec![process(30, 1, 3, "sh", &["sh"])]))
+                .is_empty()
+        );
         let after_exec = snapshot(vec![process(30, 1, 3, "target", &["target"])]);
         assert_eq!(pids(&selection.update(&after_exec)), vec![30]);
     }
@@ -316,8 +340,15 @@ mod tests {
 
     #[test]
     fn any_is_the_union() {
-        let mut selection = Selection::new(Selector::Any(vec![Selector::Pid(1), Selector::Pattern(Pattern::name_is("b"))]));
-        let snap = snapshot(vec![process(1, 0, 1, "a", &[]), process(2, 1, 2, "b", &[]), process(3, 1, 3, "c", &[])]);
+        let mut selection = Selection::new(Selector::Any(vec![
+            Selector::Pid(1),
+            Selector::Pattern(Pattern::name_is("b")),
+        ]));
+        let snap = snapshot(vec![
+            process(1, 0, 1, "a", &[]),
+            process(2, 1, 2, "b", &[]),
+            process(3, 1, 3, "c", &[]),
+        ]);
         assert_eq!(pids(&selection.update(&snap)), vec![1, 2]);
     }
 }

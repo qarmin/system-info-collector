@@ -4,13 +4,19 @@
 use super::{Gpu, GpuKind, GpuReading};
 
 pub fn discover(gpus: &mut Vec<Gpu>) {
-    let Ok(found) = sysinfo::Gpus::new_with_refreshed_list() else { return };
+    let Ok(found) = sysinfo::Gpus::new_with_refreshed_list() else {
+        return;
+    };
     for (index, gpu) in found.iter().enumerate() {
         gpus.push(Gpu {
-            name: gpu.model().map_or_else(|| format!("Apple GPU {index}"), ToString::to_string),
+            name: gpu
+                .model()
+                .map_or_else(|| format!("Apple GPU {index}"), ToString::to_string),
             kind: GpuKind::Apple { index },
             vram_total_bytes: None,
-            driver_version: sysinfo::System::os_version().ok().map(|version| format!("macOS {version}")),
+            driver_version: sysinfo::System::os_version()
+                .ok()
+                .map(|version| format!("macOS {version}")),
         });
     }
 }

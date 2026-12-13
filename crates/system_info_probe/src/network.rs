@@ -87,11 +87,21 @@ impl Interface {
 pub fn interface_names() -> Vec<String> {
     #[cfg(target_os = "linux")]
     let mut names: Vec<String> = std::fs::read_dir("/sys/class/net")
-        .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .map(|entries| {
+            entries
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
         .unwrap_or_default();
     #[cfg(not(target_os = "linux"))]
     let mut names: Vec<String> = sysinfo::Networks::new_with_refreshed_list()
-        .map(|networks| networks.keys().map(|name| name.to_string_lossy().into_owned()).collect())
+        .map(|networks| {
+            networks
+                .keys()
+                .map(|name| name.to_string_lossy().into_owned())
+                .collect()
+        })
         .unwrap_or_default();
     names.sort_unstable();
     names
@@ -111,15 +121,22 @@ pub fn select(query: &InterfaceQuery) -> (Vec<Interface>, Vec<String>) {
     #[cfg(target_os = "macos")]
     let ports = macos::hardware_ports();
     #[cfg(target_os = "macos")]
-    let (is_virtual, describe) = (|name: &str| macos::is_virtual(name, &ports), |name: &str| macos::describe(name, &ports));
+    let (is_virtual, describe) = (
+        |name: &str| macos::is_virtual(name, &ports),
+        |name: &str| macos::describe(name, &ports),
+    );
     #[cfg(not(target_os = "macos"))]
     let (is_virtual, describe) = (is_virtual_name, Interface::describe);
 
     let real: Vec<String> = interface_names().into_iter().filter(|n| !is_virtual(n)).collect();
     let (mut names, missing) = match query {
-        InterfaceQuery::All { excluded } => (real.into_iter().filter(|n| !excluded.contains(n)).collect::<Vec<_>>(), Vec::new()),
+        InterfaceQuery::All { excluded } => (
+            real.into_iter().filter(|n| !excluded.contains(n)).collect::<Vec<_>>(),
+            Vec::new(),
+        ),
         InterfaceQuery::Requested(requested) => {
-            let (found, missing): (Vec<String>, Vec<String>) = requested.iter().cloned().partition(|r| real.contains(r));
+            let (found, missing): (Vec<String>, Vec<String>) =
+                requested.iter().cloned().partition(|r| real.contains(r));
             (found, missing)
         }
     };
@@ -228,10 +245,12 @@ impl NetworkSampler {
             .interfaces
             .iter()
             .map(|iface| {
-                networks?.get(std::ffi::OsStr::new(&iface.name)).map(|n| NetworkCounters {
-                    rx_bytes: n.total_received(),
-                    tx_bytes: n.total_transmitted(),
-                })
+                networks?
+                    .get(std::ffi::OsStr::new(&iface.name))
+                    .map(|n| NetworkCounters {
+                        rx_bytes: n.total_received(),
+                        tx_bytes: n.total_transmitted(),
+                    })
             })
             .collect();
         NetworkSample { taken_at, counters }
@@ -281,7 +300,9 @@ pub fn is_locally_administered(mac: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::{HardwarePort, Interface, InterfaceKind, is_locally_administered, is_virtual_name, parse_hardware_ports};
+    use super::{
+        HardwarePort, Interface, InterfaceKind, is_locally_administered, is_virtual_name, parse_hardware_ports,
+    };
 
     pub fn hardware_ports() -> Vec<HardwarePort> {
         std::process::Command::new("/usr/sbin/networksetup")
@@ -333,8 +354,12 @@ mod macos {
             let entry = unsafe { &*cursor };
             cursor = entry.ifa_next;
             // SAFETY: ifa_name is a NUL-terminated string and ifa_addr, when set, a valid sockaddr.
-            let is_link = !entry.ifa_addr.is_null() && i32::from(unsafe { (*entry.ifa_addr).sa_family }) == libc::AF_LINK;
-            if !is_link || entry.ifa_data.is_null() || unsafe { std::ffi::CStr::from_ptr(entry.ifa_name) }.to_bytes() != name.as_bytes() {
+            let is_link =
+                !entry.ifa_addr.is_null() && i32::from(unsafe { (*entry.ifa_addr).sa_family }) == libc::AF_LINK;
+            if !is_link
+                || entry.ifa_data.is_null()
+                || unsafe { std::ffi::CStr::from_ptr(entry.ifa_name) }.to_bytes() != name.as_bytes()
+            {
                 continue;
             }
             // SAFETY: for AF_LINK entries ifa_data points at the interface's if_data.
@@ -354,7 +379,9 @@ mod tests {
 
     #[test]
     fn flags_container_and_loopback_interfaces() {
-        for name in ["lo", "docker0", "veth12ab", "br-1234", "virbr0", "tun0", "tap1", "dummy0"] {
+        for name in [
+            "lo", "docker0", "veth12ab", "br-1234", "virbr0", "tun0", "tap1", "dummy0",
+        ] {
             assert!(is_virtual_name(name), "{name}");
         }
         for name in ["eth0", "wlan0", "enp3s0", "wlp2s0"] {
@@ -415,7 +442,10 @@ VLAN Configurations
     #[cfg(target_os = "linux")]
     #[test]
     fn reads_loopback_counters() {
-        let mut sampler = NetworkSampler::new(vec![Interface::describe("lo"), Interface::describe("definitely-missing0")]);
+        let mut sampler = NetworkSampler::new(vec![
+            Interface::describe("lo"),
+            Interface::describe("definitely-missing0"),
+        ]);
         let sample = sampler.sample();
         assert!(sample.counters[0].is_some());
         assert!(sample.counters[1].is_none());

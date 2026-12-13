@@ -8,15 +8,21 @@
 //! just read, and like the rest of it they are unauthenticated and reachable
 //! from wherever the port is.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
 
-use crate::collector::session_recorder::{self, SessionConfig, SessionProgress};
 use log::{error, info};
 use serde::{Deserialize, Serialize};
 
-use crate::session_store::SessionStore;
+use crate::{
+    collector::session_recorder::{self, SessionConfig, SessionProgress},
+    session_store::SessionStore,
+};
 
 pub struct SessionService {
     store: SessionStore,
@@ -134,7 +140,10 @@ impl SessionService {
             });
         }
 
-        info!("Session recording started from the web UI: {}s at {} Hz", config.duration_secs, config.hz);
+        info!(
+            "Session recording started from the web UI: {}s at {} Hz",
+            config.duration_secs, config.hz
+        );
 
         let service = Arc::clone(self);
         let app_version = self.app_version;
@@ -143,7 +152,8 @@ impl SessionService {
             // The recorder blocks and sleeps between ticks, so it must not sit on
             // one of the server's two async worker threads.
             let outcome = tokio::task::spawn_blocking(move || {
-                session_recorder::record(config, &stop, &progress, app_version).and_then(|data| recorder.store.save(&data))
+                session_recorder::record(config, &stop, &progress, app_version)
+                    .and_then(|data| recorder.store.save(&data))
             })
             .await;
 

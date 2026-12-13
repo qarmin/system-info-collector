@@ -1,9 +1,10 @@
 //! Interactive HTML reports: one plotly figure with a row per chart, sharing the time axis.
 
-use plotly::common::{Line, Title};
-use plotly::layout::themes::PLOTLY_DARK;
-use plotly::layout::{Axis, AxisRange, GridPattern, Layout, LayoutGrid};
-use plotly::{Plot, Scatter};
+use plotly::{
+    Plot, Scatter,
+    common::{Line, Title},
+    layout::{Axis, AxisRange, GridPattern, Layout, LayoutGrid, themes::PLOTLY_DARK},
+};
 use system_info_probe::recording::Recording;
 
 use crate::series::SeriesOptions;
@@ -54,7 +55,12 @@ pub fn render(report: &HtmlReport) -> String {
     let mut layout = Layout::new()
         .width(report.width as usize)
         .height(report.min_height.max(rows as u32 * ROW_HEIGHT) as usize)
-        .grid(LayoutGrid::new().rows(rows).columns(1).pattern(GridPattern::Independent));
+        .grid(
+            LayoutGrid::new()
+                .rows(rows)
+                .columns(1)
+                .pattern(GridPattern::Independent),
+        );
     if report.theme == HtmlTheme::Dark {
         layout = layout.template(&*PLOTLY_DARK);
     }
@@ -85,7 +91,10 @@ pub fn render(report: &HtmlReport) -> String {
 
     let mut html = plot.to_html();
     if report.theme == HtmlTheme::Dark {
-        html = html.replace("<head>", "<head><style>body {background-color: #111111;color: white;}</style>");
+        html = html.replace(
+            "<head>",
+            "<head><style>body {background-color: #111111;color: white;}</style>",
+        );
     }
     let notes: String = report
         .notes
@@ -104,12 +113,11 @@ fn minify(html: &str) -> String {
         out.push_str(first);
     }
     for line in lines {
-        match line.strip_prefix(' ') {
-            Some(indented) => out.push_str(indented.trim_start_matches(' ')),
-            None => {
-                out.push('\n');
-                out.push_str(line);
-            }
+        if let Some(indented) = line.strip_prefix(' ') {
+            out.push_str(indented.trim_start_matches(' '))
+        } else {
+            out.push('\n');
+            out.push_str(line);
         }
     }
     out
@@ -182,7 +190,12 @@ pub fn iso_time(unix_secs: f64, offset_secs: i64) -> String {
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
-    let (hours, minutes, seconds, ms) = (millis / 3_600_000, millis / 60_000 % 60, millis / 1000 % 60, millis % 1000);
+    let (hours, minutes, seconds, ms) = (
+        millis / 3_600_000,
+        millis / 60_000 % 60,
+        millis / 1000 % 60,
+        millis % 1000,
+    );
     format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}.{ms:03}Z")
 }
 

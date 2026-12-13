@@ -5,8 +5,10 @@
 //! a blanket `*.html` in `.gitignore` kept it out of the repository and nothing
 //! noticed, because the build only needs the file to exist locally.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 /// Every `include_str!`/`include_bytes!` target in a crate's sources, resolved to
 /// a repository-relative path.
@@ -15,7 +17,9 @@ fn embedded_paths(root: &Path) -> Vec<(PathBuf, PathBuf)> {
     let mut directories = vec![root.join("crates")];
 
     while let Some(directory) = directories.pop() {
-        let Ok(entries) = std::fs::read_dir(&directory) else { continue };
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
@@ -24,7 +28,9 @@ fn embedded_paths(root: &Path) -> Vec<(PathBuf, PathBuf)> {
                 }
                 directories.push(path);
             } else if path.extension().is_some_and(|ext| ext == "rs") {
-                let Ok(source) = std::fs::read_to_string(&path) else { continue };
+                let Ok(source) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
                 for target in embedded_in(&source) {
                     // `include_str!` resolves relative to the file doing the including.
                     let resolved = path.parent().map(|dir| dir.join(&target)).unwrap_or(target);
@@ -66,6 +72,7 @@ fn is_tracked(root: &Path, path: &Path) -> bool {
 }
 
 #[test]
+#[expect(clippy::print_stderr, reason = "tells why the test was skipped")]
 fn every_embedded_file_is_in_the_repository() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
@@ -102,8 +109,10 @@ fn every_embedded_file_is_in_the_repository() {
                 .output()
                 .ok()
                 .filter(|out| out.status.success())
-                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
-                .unwrap_or_else(|| "not ignored, just never added".to_string());
+                .map_or_else(
+                    || "not ignored, just never added".to_string(),
+                    |out| String::from_utf8_lossy(&out.stdout).trim().to_string(),
+                );
             format!(
                 "{} embeds {} which git does not track\n      reason: {ignored}",
                 source.display(),

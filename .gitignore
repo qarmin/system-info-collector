@@ -25,3 +25,5 @@ sessions/
 tmp/
 test/
 tst/
+core.[0-9]*
+binaries/

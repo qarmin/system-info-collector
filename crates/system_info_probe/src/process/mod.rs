@@ -3,9 +3,7 @@ mod group;
 mod sampler;
 mod selector;
 
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Duration;
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 pub use delta::{ProcessDelta, ProcessInterval};
 pub use group::{GroupAccumulator, GroupUsage};

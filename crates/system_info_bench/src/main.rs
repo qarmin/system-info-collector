@@ -3,21 +3,26 @@ mod duration;
 mod metric;
 mod services;
 
-use std::io::Write as _;
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
-use std::time::Duration;
+use std::{
+    io::Write as _,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::Duration,
+};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use system_info_probe::measure::{MeasureOptions, RunLength};
-use system_info_probe::recording::Recording;
-use system_info_report::benchmark::{Benchmark, BenchmarkResult, LogCapture, Variant};
-use system_info_report::series::SeriesOptions;
-use system_info_report::svg::{SvgOptions, charts, document};
-use system_info_report::{Summary, TableFormat};
+use system_info_probe::{
+    measure::{MeasureOptions, RunLength},
+    recording::Recording,
+};
+use system_info_report::{
+    Summary, TableFormat,
+    benchmark::{Benchmark, BenchmarkResult, LogCapture, Variant},
+    series::SeriesOptions,
+    svg::{SvgOptions, charts, document},
+};
 
-use crate::config::Scope;
-use crate::metric::LogMetric;
+use crate::{config::Scope, metric::LogMetric};
 
 /// Measures programs - CPU, memory, I/O of the whole process tree and numbers they print - and
 /// compares them over repeated runs.
@@ -185,12 +190,16 @@ fn main() -> ExitCode {
 fn run(args: RunArgs) -> Result<bool, String> {
     let (program, rest) = args.command.split_first().ok_or("no program given")?;
     let mut variant = Variant::new(
-        Path::new(program).file_name().map_or(program.as_str(), |n| n.to_str().unwrap_or(program)),
+        Path::new(program)
+            .file_name()
+            .map_or(program.as_str(), |n| n.to_str().unwrap_or(program)),
         program,
     );
     variant.args = rest.to_vec();
     for pair in &args.env {
-        let (key, value) = pair.split_once('=').ok_or_else(|| format!("--env {pair:?} is not KEY=VALUE"))?;
+        let (key, value) = pair
+            .split_once('=')
+            .ok_or_else(|| format!("--env {pair:?} is not KEY=VALUE"))?;
         variant = variant.env(key, value);
     }
     let mut benchmark = Benchmark::new(vec![variant], args.repeat, args.measure.options());
@@ -203,7 +212,8 @@ fn run(args: RunArgs) -> Result<bool, String> {
 }
 
 fn attach(args: &AttachArgs) -> Result<bool, String> {
-    let measurement = system_info_probe::blocking::measure_pid(args.pid, &args.measure.options()).map_err(|e| e.to_string())?;
+    let measurement =
+        system_info_probe::blocking::measure_pid(args.pid, &args.measure.options()).map_err(|e| e.to_string())?;
     let summary = Summary::of(&measurement.recording);
     let mut text = summary.groups_table().render(args.output.format.into());
     if let Some(limit) = Some(args.output.processes.unwrap_or(5)).filter(|l| *l > 0) {
@@ -252,7 +262,12 @@ fn log_capture(dir: Option<PathBuf>, needed: bool) -> LogCapture {
 }
 
 fn progress(progress: system_info_report::benchmark::Progress<'_>) {
-    let dimensions: Vec<String> = progress.variant.dimensions.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    let dimensions: Vec<String> = progress
+        .variant
+        .dimensions
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect();
     let _ = writeln!(
         std::io::stderr(),
         "[{}/{}] {} {}run {}",
@@ -277,7 +292,9 @@ fn finish(result: &BenchmarkResult, output: &OutputArgs, per_variant_files: bool
     emit(&text, output.output.as_deref())?;
 
     for (index, variant) in result.variants.iter().enumerate() {
-        let Some(recording) = first_recording(result, index) else { continue };
+        let Some(recording) = first_recording(result, index) else {
+            continue;
+        };
         let name = per_variant_files.then(|| file_stem(&variant.variant));
         write_recording_files(recording, output, name.as_deref())?;
     }
@@ -294,7 +311,12 @@ fn finish(result: &BenchmarkResult, output: &OutputArgs, per_variant_files: bool
 }
 
 fn first_recording(result: &BenchmarkResult, variant: usize) -> Option<&Recording> {
-    result.variants.get(variant)?.runs.iter().find_map(|r| r.recording.as_ref())
+    result
+        .variants
+        .get(variant)?
+        .runs
+        .iter()
+        .find_map(|r| r.recording.as_ref())
 }
 
 fn file_stem(variant: &Variant) -> String {
@@ -303,7 +325,13 @@ fn file_stem(variant: &Variant) -> String {
     parts
         .join("-")
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '.') { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
 
@@ -335,12 +363,16 @@ fn write_recording_files(recording: &Recording, output: &OutputArgs, name: Optio
 
 fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<(), String> {
     let file = std::fs::File::create(path).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    serde_json::to_writer(std::io::BufWriter::new(file), value).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    serde_json::to_writer(std::io::BufWriter::new(file), value)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 fn emit(text: &str, path: Option<&Path>) -> Result<(), String> {
     match path {
         Some(path) => std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display())),
-        None => std::io::stdout().lock().write_all(text.as_bytes()).map_err(|e| e.to_string()),
+        None => std::io::stdout()
+            .lock()
+            .write_all(text.as_bytes())
+            .map_err(|e| e.to_string()),
     }
 }

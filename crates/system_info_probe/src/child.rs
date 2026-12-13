@@ -4,8 +4,10 @@
 //! returns the kernel's resource usage: the exact CPU time of the child and every descendant it
 //! reaped, including whatever ran after the last sample.
 
-use std::process::{Child, ExitStatus};
-use std::time::Duration;
+use std::{
+    process::{Child, ExitStatus},
+    time::Duration,
+};
 
 /// How a measured child ended, with the kernel's totals for it when the platform keeps them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,7 +61,8 @@ impl WatchedChild {
             return Ok(exit);
         }
         kill(&mut self.child, whole_group)?;
-        let exit = reap(&mut self.child, true)?.ok_or_else(|| std::io::Error::other("child vanished before it could be reaped"))?;
+        let exit = reap(&mut self.child, true)?
+            .ok_or_else(|| std::io::Error::other("child vanished before it could be reaped"))?;
         self.exit = Some(exit);
         Ok(exit)
     }
@@ -79,7 +82,10 @@ fn pidfd_open(pid: u32) -> Option<std::os::fd::OwnedFd> {
 }
 
 #[cfg(unix)]
-#[expect(clippy::needless_pass_by_ref_mut, reason = "same signature as the non-unix variant, which needs it")]
+#[expect(
+    clippy::needless_pass_by_ref_mut,
+    reason = "same signature as the non-unix variant, which needs it"
+)]
 fn reap(child: &mut Child, block: bool) -> std::io::Result<Option<ChildExit>> {
     use std::os::unix::process::ExitStatusExt;
     let pid = child.id() as libc::pid_t;
@@ -142,7 +148,10 @@ fn kill(child: &mut Child, _whole_group: bool) -> std::io::Result<()> {
 }
 
 /// Puts the child into a process group of its own, so the whole tree can be killed at the end.
-#[cfg_attr(not(unix), expect(clippy::needless_pass_by_ref_mut, reason = "process groups are a unix concept"))]
+#[cfg_attr(
+    not(unix),
+    expect(clippy::needless_pass_by_ref_mut, reason = "process groups are a unix concept")
+)]
 pub(crate) fn own_process_group(command: &mut std::process::Command) {
     #[cfg(unix)]
     {

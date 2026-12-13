@@ -1,9 +1,13 @@
-use crate::collector::discovery::MountedFilesystem;
+use std::{
+    collections::VecDeque,
+    sync::{Arc, RwLock},
+};
+
 use axum::extract::ws::Utf8Bytes;
 use serde::Serialize;
-use std::collections::VecDeque;
-use std::sync::{Arc, RwLock};
 use tokio::sync::broadcast;
+
+use crate::collector::discovery::MountedFilesystem;
 
 /// How many frames a slow websocket client may fall behind before it is told to
 /// skip ahead to the newest data.  Kept small on purpose - the frames are
@@ -64,9 +68,9 @@ pub struct SystemInfo {
     pub gpu_vram_mb: Vec<u64>,
     /// Driver per GPU, parallel to `gpu_names` (empty = unknown).
     pub gpu_driver_versions: Vec<String>,
-    /// Every attached filesystem, carrying the DISK_N index of the tracked ones.
+    /// Every attached filesystem, carrying the `DISK_N` index of the tracked ones.
     pub mounted_disks: Vec<MountedFilesystem>,
-    /// What each NET_N column refers to, e.g. `wlan0 (WiFi - Wi-Fi 6 AX201)`.
+    /// What each `NET_N` column refers to, e.g. `wlan0 (WiFi - Wi-Fi 6 AX201)`.
     pub net_labels: Vec<String>,
     pub start_time: f64,
     pub app_version: String,
@@ -170,7 +174,13 @@ impl DataBuffer {
     /// capped at `limit` entries.  `None` means unbounded.
     pub fn get_range(&self, seconds: Option<f64>, limit: Option<usize>) -> Vec<DataPoint> {
         let buffer = self.buffer.read().expect("buffer lock poisoned");
-        collect_range(buffer.iter().rev(), |p| p.timestamp, buffer.back().map(|p| p.timestamp), seconds, limit)
+        collect_range(
+            buffer.iter().rev(),
+            |p| p.timestamp,
+            buffer.back().map(|p| p.timestamp),
+            seconds,
+            limit,
+        )
     }
 
     pub fn get_first_and_last(&self) -> (Option<DataPoint>, Option<DataPoint>) {
@@ -185,7 +195,13 @@ impl DataBuffer {
 
 /// Walk a newest-first iterator, keep entries not older than `newest - seconds`
 /// (up to `limit` of them) and return them in chronological order.
-fn collect_range<'a, T, I, F>(rev_iter: I, timestamp_of: F, newest: Option<f64>, seconds: Option<f64>, limit: Option<usize>) -> Vec<T>
+fn collect_range<'a, T, I, F>(
+    rev_iter: I,
+    timestamp_of: F,
+    newest: Option<f64>,
+    seconds: Option<f64>,
+    limit: Option<usize>,
+) -> Vec<T>
 where
     T: Clone + 'a,
     I: Iterator<Item = &'a T>,

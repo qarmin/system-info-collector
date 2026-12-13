@@ -1,13 +1,14 @@
-use std::process::Command;
-use std::time::Duration;
+use std::{process::Command, time::Duration};
 
 use tokio::time::Instant;
 
 use super::AsyncSampler;
-use crate::child::{WatchedChild, own_process_group, program_name};
-use crate::error::{ProbeError, ProbeResult};
-use crate::measure::{ChildExit, Ending, MeasureLoop, MeasureOptions, MeasureScope, Measurement, Stopped};
-use crate::recording::RecordingBuilder;
+use crate::{
+    child::{WatchedChild, own_process_group, program_name},
+    error::{ProbeError, ProbeResult},
+    measure::{ChildExit, Ending, MeasureLoop, MeasureOptions, MeasureScope, Measurement, Stopped},
+    recording::RecordingBuilder,
+};
 
 /// [`crate::blocking::measure_command`] on tokio.  Takes a `std` command: spawning does not
 /// block, and the child is watched through a pidfd registered with tokio and reaped with `wait4`
@@ -56,12 +57,11 @@ async fn run(mut child: Option<&mut ExitWatch>, pid: u32, options: &MeasureOptio
     let mut run_loop = MeasureLoop::start(options, child.is_none());
     let ending = loop {
         let wake = run_loop.next_wake();
-        let exited = match child.as_deref_mut() {
-            Some(child) => child.exit_before(wake.into()).await?.is_some(),
-            None => {
-                tokio::time::sleep_until(wake.into()).await;
-                false
-            }
+        let exited = if let Some(child) = child.as_deref_mut() {
+            child.exit_before(wake.into()).await?.is_some()
+        } else {
+            tokio::time::sleep_until(wake.into()).await;
+            false
         };
         builder.push(sampler.sample().await?);
         if let Some(ending) = run_loop.after_sample(wake, exited, &builder) {
@@ -90,7 +90,10 @@ impl ExitWatch {
             let readiness = child.pidfd().and_then(|fd| {
                 // SAFETY: the pidfd belongs to `child`, which is declared after `readiness` and so
                 // outlives the registration.
-                unsafe { tokio::io::unix::AsyncFd::register_with_interest(fd.as_raw_fd(), tokio::io::Interest::READABLE) }.ok()
+                unsafe {
+                    tokio::io::unix::AsyncFd::register_with_interest(fd.as_raw_fd(), tokio::io::Interest::READABLE)
+                }
+                .ok()
             });
             Self { readiness, child }
         }
@@ -141,9 +144,15 @@ mod tests {
             ..MeasureOptions::default()
         };
         let started = std::time::Instant::now();
-        let measurement = measure_command(Command::new("sleep").arg("0.3"), &options).await.expect("runs");
+        let measurement = measure_command(Command::new("sleep").arg("0.3"), &options)
+            .await
+            .expect("runs");
         assert_eq!(measurement.ending, Ending::Exited);
-        assert!(started.elapsed() < Duration::from_secs(3), "took {:?}", started.elapsed());
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "took {:?}",
+            started.elapsed()
+        );
         assert!(measurement.exit.is_some_and(|e| e.status.success()));
     }
 }

@@ -23,10 +23,14 @@ fn lookup(device_path: &Path) -> Option<String> {
     let device = read_id("device")?;
     let sub_vendor = read_id("subsystem_vendor").unwrap_or_default();
     let sub_device = read_id("subsystem_device").unwrap_or_default();
-    ["/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids", "/usr/share/pci.ids"]
-        .iter()
-        .filter_map(|path| std::fs::read_to_string(path).ok())
-        .find_map(|content| search_pci_ids(&content, &vendor, &device, &sub_vendor, &sub_device))
+    [
+        "/usr/share/hwdata/pci.ids",
+        "/usr/share/misc/pci.ids",
+        "/usr/share/pci.ids",
+    ]
+    .iter()
+    .filter_map(|path| std::fs::read_to_string(path).ok())
+    .find_map(|content| search_pci_ids(&content, &vendor, &device, &sub_vendor, &sub_device))
 }
 
 /// The most specific name: the subsystem entry when it matches, else the device entry.
@@ -42,7 +46,10 @@ pub fn search_pci_ids(content: &str, vendor: &str, device: &str, sub_vendor: &st
             if in_vendor {
                 return device_name;
             }
-            in_vendor = line.split_whitespace().next().is_some_and(|id| id.eq_ignore_ascii_case(vendor));
+            in_vendor = line
+                .split_whitespace()
+                .next()
+                .is_some_and(|id| id.eq_ignore_ascii_case(vendor));
         } else if in_vendor && !line.starts_with("\t\t") {
             if device_name.is_some() {
                 return device_name;
@@ -55,7 +62,9 @@ pub fn search_pci_ids(content: &str, vendor: &str, device: &str, sub_vendor: &st
             }
         } else if device_name.is_some() && !sub_vendor.is_empty() && !sub_device.is_empty() {
             let mut parts = line.trim_start_matches('\t').split_whitespace();
-            let (Some(sv), Some(sd)) = (parts.next(), parts.next()) else { continue };
+            let (Some(sv), Some(sd)) = (parts.next(), parts.next()) else {
+                continue;
+            };
             if sv.eq_ignore_ascii_case(sub_vendor) && sd.eq_ignore_ascii_case(sub_device) {
                 return Some(parts.collect::<Vec<_>>().join(" "));
             }
@@ -86,12 +95,18 @@ mod tests {
 
     #[test]
     fn falls_back_to_the_device_name() {
-        assert_eq!(search_pci_ids(IDS, "1002", "73bf", "", "").as_deref(), Some("Navi 21 [Radeon RX 6800]"));
+        assert_eq!(
+            search_pci_ids(IDS, "1002", "73bf", "", "").as_deref(),
+            Some("Navi 21 [Radeon RX 6800]")
+        );
         assert_eq!(
             search_pci_ids(IDS, "1002", "73bf", "ffff", "0000").as_deref(),
             Some("Navi 21 [Radeon RX 6800]")
         );
-        assert_eq!(search_pci_ids(IDS, "8086", "46a6", "", "").as_deref(), Some("Alder Lake-P GT2"));
+        assert_eq!(
+            search_pci_ids(IDS, "8086", "46a6", "", "").as_deref(),
+            Some("Alder Lake-P GT2")
+        );
     }
 
     #[test]

@@ -1,8 +1,10 @@
 //! The binary end to end, on real programs.
 #![cfg(target_os = "linux")]
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::{
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
 
 fn bench(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_system_info_bench"))
@@ -34,7 +36,13 @@ fn column(csv: &str, row: usize, header: &str) -> String {
         .iter()
         .position(|h| *h == header)
         .unwrap_or_else(|| panic!("no {header} in {headers:?}"));
-    csv.lines().nth(row).expect("row").split(',').nth(index).expect("cell").to_string()
+    csv.lines()
+        .nth(row)
+        .expect("row")
+        .split(',')
+        .nth(index)
+        .expect("cell")
+        .to_string()
 }
 
 #[test]
@@ -110,7 +118,13 @@ settle = "50ms"
     ]);
     let table = stdout(&output);
     assert_eq!(table.lines().count(), 3, "{table}");
-    assert!(table.lines().next().expect("header").starts_with("variant,load,cpu [%]"));
+    assert!(
+        table
+            .lines()
+            .next()
+            .expect("header")
+            .starts_with("variant,load,cpu [%]")
+    );
     let two: f64 = column(&table, 2, "cpu [%]").parse().expect("number");
     assert!((170.0..=210.0).contains(&two), "{table}");
     assert_eq!(column(&table, 1, "fps"), "20");

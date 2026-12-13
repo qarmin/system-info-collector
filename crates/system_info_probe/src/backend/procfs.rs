@@ -1,12 +1,16 @@
-use std::cell::RefCell;
-use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::{
+    cell::RefCell,
+    fmt::Write as _,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use super::{read_bytes_into, read_text_into};
-use crate::error::{ProbeError, ProbeResult};
-use crate::process::{IoCounters, ProcessState, StatusDetail};
-use crate::system::{CoreTicks, CpuTimes, MemoryInfo};
+use crate::{
+    error::{ProbeError, ProbeResult},
+    process::{IoCounters, ProcessState, StatusDetail},
+    system::{CoreTicks, CpuTimes, MemoryInfo},
+};
 
 const PF_KTHREAD: u64 = 0x0020_0000;
 
@@ -34,7 +38,10 @@ pub fn parse_stat(content: &str) -> Option<RawStat<'_>> {
     let comm = content.get(open + 1..close)?;
     let mut fields = [""; 22];
     let mut count = 0;
-    for (slot, field) in fields.iter_mut().zip(content.get(close + 1..)?.split_ascii_whitespace()) {
+    for (slot, field) in fields
+        .iter_mut()
+        .zip(content.get(close + 1..)?.split_ascii_whitespace())
+    {
         *slot = field;
         count += 1;
     }
@@ -71,8 +78,12 @@ pub fn parse_cmdline(content: &[u8]) -> Vec<String> {
 pub fn parse_io(content: &str) -> IoCounters {
     let mut counters = IoCounters::default();
     for line in content.lines() {
-        let Some((field, value)) = line.split_once(':') else { continue };
-        let Ok(value) = value.trim().parse::<u64>() else { continue };
+        let Some((field, value)) = line.split_once(':') else {
+            continue;
+        };
+        let Ok(value) = value.trim().parse::<u64>() else {
+            continue;
+        };
         match field {
             "rchar" => counters.rchar = value,
             "wchar" => counters.wchar = value,
@@ -87,7 +98,9 @@ pub fn parse_io(content: &str) -> IoCounters {
 pub fn parse_status(content: &str) -> StatusDetail {
     let mut detail = StatusDetail::default();
     for line in content.lines() {
-        let Some((field, value)) = line.split_once(':') else { continue };
+        let Some((field, value)) = line.split_once(':') else {
+            continue;
+        };
         let value = value.trim();
         match field {
             "VmHWM" => detail.peak_rss_bytes = parse_kib(value).unwrap_or(0),
@@ -116,7 +129,9 @@ pub fn parse_proc_stat(content: &str) -> (Option<CpuTimes>, Option<u64>) {
             boot_time = parts.next().and_then(|v| v.parse().ok());
             continue;
         }
-        let Some(index) = label.strip_prefix("cpu") else { continue };
+        let Some(index) = label.strip_prefix("cpu") else {
+            continue;
+        };
         let mut values = [0u64; 8];
         let mut count = 0;
         for (slot, value) in values.iter_mut().zip(parts) {
@@ -142,7 +157,9 @@ pub fn parse_meminfo(content: &str) -> Option<MemoryInfo> {
     let mut swap_total = None;
     let mut swap_free = None;
     for line in content.lines() {
-        let Some((field, value)) = line.split_once(':') else { continue };
+        let Some((field, value)) = line.split_once(':') else {
+            continue;
+        };
         let slot = match field {
             "MemTotal" => &mut total,
             "MemFree" => &mut free,
@@ -325,7 +342,12 @@ impl ProcFs {
         self.root.join("self/io").exists()
     }
 
-    fn with_root_file<R>(&self, file: RootFile, parse: impl FnOnce(&str) -> Option<R>, missing: &str) -> ProbeResult<R> {
+    fn with_root_file<R>(
+        &self,
+        file: RootFile,
+        parse: impl FnOnce(&str) -> Option<R>,
+        missing: &str,
+    ) -> ProbeResult<R> {
         let path = match file {
             RootFile::Stat => &self.stat_path,
             RootFile::Meminfo => &self.meminfo_path,
@@ -396,7 +418,9 @@ mod tests {
 
     #[test]
     fn parses_io_counters() {
-        let io = parse_io("rchar: 100\nwchar: 200\nsyscr: 3\nsyscw: 4\nread_bytes: 4096\nwrite_bytes: 8192\ncancelled_write_bytes: 0\n");
+        let io = parse_io(
+            "rchar: 100\nwchar: 200\nsyscr: 3\nsyscw: 4\nread_bytes: 4096\nwrite_bytes: 8192\ncancelled_write_bytes: 0\n",
+        );
         assert_eq!(
             io,
             IoCounters {
@@ -431,8 +455,10 @@ mod tests {
 
     #[test]
     fn derives_used_memory_from_available() {
-        let info = parse_meminfo("MemTotal:  1000 kB\nMemFree:  200 kB\nMemAvailable:  600 kB\nSwapTotal: 50 kB\nSwapFree: 30 kB\n")
-            .expect("required fields present");
+        let info = parse_meminfo(
+            "MemTotal:  1000 kB\nMemFree:  200 kB\nMemAvailable:  600 kB\nSwapTotal: 50 kB\nSwapFree: 30 kB\n",
+        )
+        .expect("required fields present");
         assert_eq!(info.total_bytes, 1000 * 1024);
         assert_eq!(info.used_bytes, 400 * 1024);
         assert_eq!(info.swap_used_bytes(), 20 * 1024);

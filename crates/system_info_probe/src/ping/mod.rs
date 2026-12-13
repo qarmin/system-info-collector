@@ -4,12 +4,14 @@
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod icmp;
 
-use std::net::{IpAddr, Ipv4Addr};
-use std::str::FromStr;
-use std::time::Duration;
+use std::{
+    net::{IpAddr, Ipv4Addr},
+    str::FromStr,
+    time::Duration,
+};
 
 /// Echo results accumulated over a window, e.g. between two rows of output.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct PingWindow {
     pub replies: u32,
@@ -83,7 +85,8 @@ pub fn parse_default_gateway(route_table: &str) -> Option<Ipv4Addr> {
         .skip(1)
         .filter_map(|line| {
             let fields: Vec<&str> = line.split_whitespace().collect();
-            let (destination, gateway, flags, metric) = (fields.get(1)?, fields.get(2)?, fields.get(3)?, fields.get(6)?);
+            let (destination, gateway, flags, metric) =
+                (fields.get(1)?, fields.get(2)?, fields.get(3)?, fields.get(6)?);
             let flags = u32::from_str_radix(flags, 16).ok()?;
             if *destination != "00000000" || flags & RTF_UP == 0 || flags & RTF_GATEWAY == 0 {
                 return None;
@@ -112,7 +115,10 @@ pub fn default_gateway() -> Option<IpAddr> {
 /// one `route` run every few seconds.
 #[cfg(target_os = "macos")]
 pub fn default_gateway() -> Option<IpAddr> {
-    let output = std::process::Command::new("/sbin/route").args(["-n", "get", "default"]).output().ok()?;
+    let output = std::process::Command::new("/sbin/route")
+        .args(["-n", "get", "default"])
+        .output()
+        .ok()?;
     parse_route_get_gateway(&String::from_utf8_lossy(&output.stdout))
 }
 
@@ -168,8 +174,14 @@ mod tests {
     #[test]
     fn reads_gateway_from_macos_route_get() {
         let output = "   route to: default\ndestination: default\n       mask: default\n    gateway: 192.168.10.1\n  interface: en0\n";
-        assert_eq!(parse_route_get_gateway(output), Some(IpAddr::V4(Ipv4Addr::new(192, 168, 10, 1))));
-        assert_eq!(parse_route_get_gateway("route: writing to routing socket: not in table\n"), None);
+        assert_eq!(
+            parse_route_get_gateway(output),
+            Some(IpAddr::V4(Ipv4Addr::new(192, 168, 10, 1)))
+        );
+        assert_eq!(
+            parse_route_get_gateway("route: writing to routing socket: not in table\n"),
+            None
+        );
     }
 
     #[test]
@@ -179,7 +191,10 @@ mod tests {
             "1.1.1.1".parse::<PingTarget>(),
             Ok(PingTarget::Address(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1))))
         );
-        assert_eq!("example.com".parse::<PingTarget>(), Ok(PingTarget::Host("example.com".to_string())));
+        assert_eq!(
+            "example.com".parse::<PingTarget>(),
+            Ok(PingTarget::Host("example.com".to_string()))
+        );
     }
 
     #[test]

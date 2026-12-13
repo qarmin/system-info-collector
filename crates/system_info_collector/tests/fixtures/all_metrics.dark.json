@@ -338,7 +338,7 @@
     "Swap total: 17.54 GiB",
     "GPU 0: TigerLake-H GT1 [UHD Graphics], driver i915 (kernel 6.8.0-146-generic)",
     "Disk 0: /etc/hosts (nvme0n1p6 302 GB)",
-    "Disk 1: /home/rafal/Projekty (nvme1n1 915 GB)",
+    "Disk 1: /mnt/data (nvme1n1 915 GB)",
     "Network 0: eth0 (Virtual - 10000 Mb/s)"
   ],
   "traces": [
@@ -1352,7 +1352,7 @@
     },
     {
       "color": "hsl(342, 100%, 65%)",
-      "name": "/home/rafal/Projekty (nvme1n1 915 GB) used GB",
+      "name": "/mnt/data (nvme1n1 915 GB) used GB",
       "x": [
         "2026-10-27T15:18:30.070Z",
         "2026-10-27T15:18:30.570Z",
@@ -1424,7 +1424,7 @@
     },
     {
       "color": "hsl(342, 100%, 65%)",
-      "name": "/home/rafal/Projekty (nvme1n1 915 GB) avail GB",
+      "name": "/mnt/data (nvme1n1 915 GB) avail GB",
       "x": [
         "2026-10-27T15:18:30.070Z",
         "2026-10-27T15:18:30.570Z",
@@ -1496,7 +1496,7 @@
     },
     {
       "color": "hsl(342, 100%, 65%)",
-      "name": "/home/rafal/Projekty (nvme1n1 915 GB) busy %",
+      "name": "/mnt/data (nvme1n1 915 GB) busy %",
       "x": [
         "2026-10-27T15:18:30.070Z",
         "2026-10-27T15:18:30.570Z",
@@ -1604,7 +1604,7 @@
     },
     {
       "color": "hsl(342, 100%, 65%)",
-      "name": "/home/rafal/Projekty (nvme1n1 915 GB) read MB/s",
+      "name": "/mnt/data (nvme1n1 915 GB) read MB/s",
       "x": [
         "2026-10-27T15:18:30.070Z",
         "2026-10-27T15:18:30.570Z",
@@ -1640,7 +1640,7 @@
     },
     {
       "color": "hsl(342, 20%, 46%)",
-      "name": "/home/rafal/Projekty (nvme1n1 915 GB) write MB/s",
+      "name": "/mnt/data (nvme1n1 915 GB) write MB/s",
       "x": [
         "2026-10-27T15:18:30.070Z",
         "2026-10-27T15:18:30.570Z",

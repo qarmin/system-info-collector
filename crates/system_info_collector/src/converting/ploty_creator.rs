@@ -1,17 +1,23 @@
-use std::collections::{BTreeMap, HashMap};
-use std::fs;
-use std::time::Instant;
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    time::Instant,
+};
 
-use crate::collector::enums::{DataType, GeneralInfoGroup};
-use crate::collector::model::CollectedItemModels;
-use crate::collector::settings::{ConvertSettings, SplitMode};
 use anyhow::{Context, Error};
 use chrono::{DateTime, Datelike, NaiveDate, SecondsFormat, Utc};
 use log::info;
 use system_info_report::html::{self, HtmlChart, HtmlReport, HtmlTheme, HtmlTrace};
 use time::UtcOffset;
 
-use crate::converting::csv_file_loader::load_csv_results;
+use crate::{
+    collector::{
+        enums::{DataType, GeneralInfoGroup},
+        model::CollectedItemModels,
+        settings::{ConvertSettings, SplitMode},
+    },
+    converting::csv_file_loader::load_csv_results,
+};
 
 pub fn load_results_and_save_plot(settings: &ConvertSettings) -> Result<(), Error> {
     let time_start = Instant::now();
@@ -61,12 +67,16 @@ fn slice_model_by_indices(model: &CollectedItemModels, indices: &[usize]) -> Col
 
     for (dt, values) in &model.collected_data {
         if *dt == DataType::CPU_USAGE_PER_CORE {
-            // Each element is "v_ts0;v_ts1;..." for one core — slice the time axis.
+            // Each element is "v_ts0;v_ts1;..." for one core - slice the time axis.
             let sliced: Vec<String> = values
                 .iter()
                 .map(|core_str| {
                     let parts: Vec<&str> = core_str.split(';').collect();
-                    indices.iter().filter_map(|&i| parts.get(i).copied()).collect::<Vec<_>>().join(";")
+                    indices
+                        .iter()
+                        .filter_map(|&i| parts.get(i).copied())
+                        .collect::<Vec<_>>()
+                        .join(";")
                 })
                 .collect();
             new_data.insert(dt.clone(), sliced);
@@ -99,7 +109,11 @@ fn slice_model_by_indices(model: &CollectedItemModels, indices: &[usize]) -> Col
 /// When more than `max_points` rows survive they are thinned to evenly spaced
 /// samples, so a long export still spans its whole period instead of covering
 /// only the tail of it.
-pub fn subset_by_time(model: &CollectedItemModels, keep: &dyn Fn(f64) -> bool, max_points: usize) -> CollectedItemModels {
+pub fn subset_by_time(
+    model: &CollectedItemModels,
+    keep: &dyn Fn(f64) -> bool,
+    max_points: usize,
+) -> CollectedItemModels {
     let Some(timestamps) = model.collected_data.get(&DataType::SECONDS_SINCE_START) else {
         return model.clone();
     };
@@ -123,7 +137,11 @@ pub fn subset_by_time(model: &CollectedItemModels, keep: &dyn Fn(f64) -> bool, m
     slice_model_by_indices(model, &indices)
 }
 
-fn split_and_save_plots(model: &CollectedItemModels, settings: &ConvertSettings, timezone_ms: i64) -> Result<(), Error> {
+fn split_and_save_plots(
+    model: &CollectedItemModels,
+    settings: &ConvertSettings,
+    timezone_ms: i64,
+) -> Result<(), Error> {
     let timestamps = model
         .collected_data
         .get(&DataType::SECONDS_SINCE_START)
@@ -173,17 +191,26 @@ fn local_timezone_ms() -> i64 {
 
 // ── main plot ─────────────────────────────────────────────────────────────────
 
-pub fn save_plot_into_file(loaded_results: &CollectedItemModels, settings: &ConvertSettings, timezone_ms: i64) -> Result<(), Error> {
+pub fn save_plot_into_file(
+    loaded_results: &CollectedItemModels,
+    settings: &ConvertSettings,
+    timezone_ms: i64,
+) -> Result<(), Error> {
     info!("Trying to create html file...");
 
     let html = build_report_html(loaded_results, settings, timezone_ms)?;
-    fs::write(&settings.plot_path, html.as_bytes()).context(format!("Failed to write html plot file - {}", settings.plot_path))?;
+    fs::write(&settings.plot_path, html.as_bytes())
+        .context(format!("Failed to write html plot file - {}", settings.plot_path))?;
 
     Ok(())
 }
 
 /// A single self-contained report holding the whole multi-chart plot.
-pub fn build_report_html(loaded_results: &CollectedItemModels, settings: &ConvertSettings, timezone_ms: i64) -> Result<String, Error> {
+pub fn build_report_html(
+    loaded_results: &CollectedItemModels,
+    settings: &ConvertSettings,
+    timezone_ms: i64,
+) -> Result<String, Error> {
     let times = loaded_results
         .collected_data
         .get(&DataType::SECONDS_SINCE_START)
@@ -191,7 +218,8 @@ pub fn build_report_html(loaded_results: &CollectedItemModels, settings: &Conver
         .iter()
         .map(|s| {
             let t = s.parse::<f64>().ok()?;
-            let date = DateTime::from_timestamp_millis(((t + loaded_results.start_time) * 1000.0) as i64 + timezone_ms)?;
+            let date =
+                DateTime::from_timestamp_millis(((t + loaded_results.start_time) * 1000.0) as i64 + timezone_ms)?;
             Some(date.to_rfc3339_opts(SecondsFormat::AutoSi, true))
         })
         .collect::<Option<Vec<String>>>()
@@ -203,7 +231,11 @@ pub fn build_report_html(loaded_results: &CollectedItemModels, settings: &Conver
         notes: notes(loaded_results),
         width: settings.plot_width,
         min_height: settings.plot_height,
-        theme: if settings.white_plot_mode { HtmlTheme::White } else { HtmlTheme::Dark },
+        theme: if settings.white_plot_mode {
+            HtmlTheme::White
+        } else {
+            HtmlTheme::Dark
+        },
     }))
 }
 
@@ -211,14 +243,20 @@ fn notes(loaded_results: &CollectedItemModels) -> Vec<String> {
     let cpu_label = if loaded_results.cpu_model.is_empty() {
         format!("CPU: {} cores", loaded_results.cpu_core_count)
     } else {
-        format!("CPU: {} ({} cores)", loaded_results.cpu_model, loaded_results.cpu_core_count)
+        format!(
+            "CPU: {} ({} cores)",
+            loaded_results.cpu_model, loaded_results.cpu_core_count
+        )
     };
     let mut notes_vec = vec![
         cpu_label,
         format!("Check interval: {}s", loaded_results.check_interval),
         format!(
             "Memory total: {}",
-            humansize::format_size((loaded_results.memory_total * 1024.0 * 1024.0) as u64, humansize::BINARY)
+            humansize::format_size(
+                (loaded_results.memory_total * 1024.0 * 1024.0) as u64,
+                humansize::BINARY
+            )
         ),
         format!(
             "Swap total: {}",
@@ -230,7 +268,12 @@ fn notes(loaded_results: &CollectedItemModels) -> Vec<String> {
             .gpu_vram_mb
             .get(idx)
             .filter(|&&mb| mb > 0)
-            .map(|&mb| format!(" ({} VRAM)", humansize::format_size(mb * 1024 * 1024, humansize::BINARY)))
+            .map(|&mb| {
+                format!(
+                    " ({} VRAM)",
+                    humansize::format_size(mb * 1024 * 1024, humansize::BINARY)
+                )
+            })
             .unwrap_or_default();
         let driver_str = loaded_results
             .gpu_driver_versions
@@ -252,12 +295,22 @@ fn notes(loaded_results: &CollectedItemModels) -> Vec<String> {
 /// Values of one CSV column; empty cells and the `-1` the collector writes for an unreadable value
 /// become gaps.
 fn values(data: &[String]) -> Vec<Option<f64>> {
-    data.iter().map(|v| if v == "-1" { None } else { v.parse().ok() }).collect()
+    data.iter()
+        .map(|v| if v == "-1" { None } else { v.parse().ok() })
+        .collect()
 }
 
 /// One trace per column accepted by `belongs`, sorted by label, colored per device when `colored`.
-fn traces(loaded_results: &CollectedItemModels, belongs: impl Fn(&DataType) -> bool, colored: Option<bool>) -> Vec<HtmlTrace> {
-    let mut entries: Vec<_> = loaded_results.collected_data.iter().filter(|(dt, _)| belongs(dt)).collect();
+fn traces(
+    loaded_results: &CollectedItemModels,
+    belongs: impl Fn(&DataType) -> bool,
+    colored: Option<bool>,
+) -> Vec<HtmlTrace> {
+    let mut entries: Vec<_> = loaded_results
+        .collected_data
+        .iter()
+        .filter(|(dt, _)| belongs(dt))
+        .collect();
     entries.sort_by_key(|(dt, _)| dt.pretty_print());
     entries
         .into_iter()
@@ -270,7 +323,11 @@ fn traces(loaded_results: &CollectedItemModels, belongs: impl Fn(&DataType) -> b
 }
 
 fn cpu_traces(loaded_results: &CollectedItemModels) -> Vec<HtmlTrace> {
-    let mut out = traces(loaded_results, |dt| dt.is_cpu() && *dt != DataType::CPU_USAGE_PER_CORE, None);
+    let mut out = traces(
+        loaded_results,
+        |dt| dt.is_cpu() && *dt != DataType::CPU_USAGE_PER_CORE,
+        None,
+    );
     if let Some(per_core) = loaded_results.collected_data.get(&DataType::CPU_USAGE_PER_CORE) {
         out.extend(per_core.iter().enumerate().map(|(index, core)| HtmlTrace {
             name: format!("Core {index}"),
@@ -297,17 +354,29 @@ fn charts(loaded_results: &CollectedItemModels, white: bool) -> Vec<HtmlChart> {
 
     if groups.contains(&GeneralInfoGroup::MEMORY) {
         let range = Some((0, loaded_results.memory_total.ceil() as i64));
-        out.push(chart("Memory Usage [MB]", range, traces(loaded_results, DataType::is_memory, None)));
+        out.push(chart(
+            "Memory Usage [MB]",
+            range,
+            traces(loaded_results, DataType::is_memory, None),
+        ));
     }
     if groups.contains(&GeneralInfoGroup::CPU) {
         out.push(chart("CPU Usage [%]", percent, cpu_traces(loaded_results)));
     }
     if groups.contains(&GeneralInfoGroup::SWAP) {
         let range = Some((0, loaded_results.swap_total.ceil() as i64));
-        out.push(chart("Swap Usage [MB]", range, traces(loaded_results, DataType::is_swap, None)));
+        out.push(chart(
+            "Swap Usage [MB]",
+            range,
+            traces(loaded_results, DataType::is_swap, None),
+        ));
     }
     if groups.contains(&GeneralInfoGroup::NETWORK) {
-        out.push(chart("Network [MB/s]", None, traces(loaded_results, DataType::is_network, device)));
+        out.push(chart(
+            "Network [MB/s]",
+            None,
+            traces(loaded_results, DataType::is_network, device),
+        ));
     }
     if groups.contains(&GeneralInfoGroup::NETWORK_TOTAL) {
         out.push(chart(
@@ -332,10 +401,18 @@ fn charts(loaded_results: &CollectedItemModels, white: bool) -> Vec<HtmlChart> {
             .max()
             .filter(|&m| m > 0)
             .map(|max| (0, max as i64));
-        out.push(chart("GPU VRAM [MB]", range, traces(loaded_results, DataType::is_gpu_vram, device)));
+        out.push(chart(
+            "GPU VRAM [MB]",
+            range,
+            traces(loaded_results, DataType::is_gpu_vram, device),
+        ));
     }
     if has_column(DataType::is_gpu_temp) {
-        out.push(chart("GPU Temperature [°C]", None, traces(loaded_results, DataType::is_gpu_temp, device)));
+        out.push(chart(
+            "GPU Temperature [°C]",
+            None,
+            traces(loaded_results, DataType::is_gpu_temp, device),
+        ));
     }
     if has_disk && has_column(DataType::is_disk_used) {
         out.push(chart(
@@ -352,16 +429,32 @@ fn charts(loaded_results: &CollectedItemModels, white: bool) -> Vec<HtmlChart> {
         ));
     }
     if groups.contains(&GeneralInfoGroup::DISK_BUSY) {
-        out.push(chart("Disk Busy [%]", percent, traces(loaded_results, DataType::is_disk_busy, device)));
+        out.push(chart(
+            "Disk Busy [%]",
+            percent,
+            traces(loaded_results, DataType::is_disk_busy, device),
+        ));
     }
     if groups.contains(&GeneralInfoGroup::DISK_IO) {
-        out.push(chart("Disk I/O [MB/s]", None, traces(loaded_results, DataType::is_disk_io, device)));
+        out.push(chart(
+            "Disk I/O [MB/s]",
+            None,
+            traces(loaded_results, DataType::is_disk_io, device),
+        ));
     }
     if groups.contains(&GeneralInfoGroup::PING_LATENCY) {
-        out.push(chart("Ping RTT [ms]", None, traces(loaded_results, DataType::is_ping_latency, device)));
+        out.push(chart(
+            "Ping RTT [ms]",
+            None,
+            traces(loaded_results, DataType::is_ping_latency, device),
+        ));
     }
     if groups.contains(&GeneralInfoGroup::PING_LOSS) {
-        out.push(chart("Ping Loss [%]", percent, traces(loaded_results, DataType::is_ping_loss, device)));
+        out.push(chart(
+            "Ping Loss [%]",
+            percent,
+            traces(loaded_results, DataType::is_ping_loss, device),
+        ));
     }
     out
 }
@@ -386,7 +479,9 @@ fn device_color(data_type: &DataType, white_mode: bool) -> Option<String> {
         | DataType::DISK_N_BUSY_PCT((i, _))
         | DataType::DISK_N_READ_MBPS((i, _)) => (DISK_BASE, *i, true),
         DataType::DISK_N_WRITE_MBPS((i, _)) => (DISK_BASE, *i, false),
-        DataType::GPU_N_UTIL((i, _)) | DataType::GPU_N_VRAM_MB((i, _)) | DataType::GPU_N_TEMP_C((i, _)) => (GPU_BASE, *i, true),
+        DataType::GPU_N_UTIL((i, _)) | DataType::GPU_N_VRAM_MB((i, _)) | DataType::GPU_N_TEMP_C((i, _)) => {
+            (GPU_BASE, *i, true)
+        }
         DataType::GPU_UTILIZATION | DataType::GPU_MEMORY_USED | DataType::GPU_TEMPERATURE => (GPU_BASE, 0, true),
         DataType::NET_N_RX_BPS((i, _)) | DataType::NET_N_RX_TOTAL_MB((i, _)) => (NET_BASE, *i, true),
         DataType::NET_N_TX_BPS((i, _)) | DataType::NET_N_TX_TOTAL_MB((i, _)) => (NET_BASE, *i, false),
@@ -416,14 +511,15 @@ fn device_color(data_type: &DataType, white_mode: bool) -> Option<String> {
 mod tests {
     use std::path::PathBuf;
 
-    use crate::collector::settings::ConvertSettings;
     use serde_json::{Map, Value};
 
     use super::build_report_html;
-    use crate::converting::csv_file_loader::load_csv_results;
+    use crate::{collector::settings::ConvertSettings, converting::csv_file_loader::load_csv_results};
 
     fn fixture(name: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name)
     }
 
     /// The figure plotly is handed, and the note lines under it.
@@ -481,9 +577,11 @@ mod tests {
             let actual = normalized(&build_report_html(&model, &settings, 0).expect("report builds"));
             let path = fixture(snapshot);
             if std::env::var_os("UPDATE_PLOT_SNAPSHOT").is_some() {
-                std::fs::write(&path, serde_json::to_string_pretty(&actual).expect("serializes")).expect("snapshot written");
+                std::fs::write(&path, serde_json::to_string_pretty(&actual).expect("serializes"))
+                    .expect("snapshot written");
             }
-            let expected: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("snapshot exists")).expect("valid snapshot");
+            let expected: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("snapshot exists"))
+                .expect("valid snapshot");
             assert!(
                 actual == expected,
                 "{snapshot} differs - rerun with UPDATE_PLOT_SNAPSHOT=1 and review the diff"

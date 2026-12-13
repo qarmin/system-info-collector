@@ -1,5 +1,7 @@
-use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use super::{IoCounters, ProcessInterval, ProcessKey, ProcessSample, ProcessSnapshot};
 
@@ -9,7 +11,7 @@ use super::{IoCounters, ProcessInterval, ProcessKey, ProcessSample, ProcessSnaps
 const PENDING_FOLD_INTERVALS: u32 = 3;
 
 /// What a set of processes consumed over one interval.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct GroupUsage {
     /// CPU time of the members themselves.
@@ -62,10 +64,17 @@ impl GroupAccumulator {
     pub fn counted_for(&self, pid: u32, alive: Option<&ProcessSample>) -> Option<Duration> {
         match alive {
             Some(sample) => {
-                let pending = self.pending.get(&sample.key()).map_or(Duration::ZERO, |(pending, _)| *pending);
+                let pending = self
+                    .pending
+                    .get(&sample.key())
+                    .map_or(Duration::ZERO, |(pending, _)| *pending);
                 Some(sample.cpu_time_with_reaped() + pending)
             }
-            None => self.orphaned.iter().find(|(key, _)| key.pid == pid).map(|(_, counted)| *counted),
+            None => self
+                .orphaned
+                .iter()
+                .find(|(key, _)| key.pid == pid)
+                .map(|(_, counted)| *counted),
         }
     }
 
@@ -84,7 +93,11 @@ impl GroupAccumulator {
         }
 
         let mut usage = GroupUsage {
-            exited: interval.exited.iter().filter(|k| self.previous_members.contains(k)).count(),
+            exited: interval
+                .exited
+                .iter()
+                .filter(|k| self.previous_members.contains(k))
+                .count(),
             ..GroupUsage::default()
         };
         // An exited member's counted CPU waits at its nearest ancestor still alive in the group:
@@ -184,8 +197,7 @@ fn surviving_ancestor(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::time::Instant;
+    use std::{sync::Arc, time::Instant};
 
     use super::*;
     use crate::process::{ProcessInfo, ProcessSample, ProcessState};
@@ -193,7 +205,10 @@ mod tests {
     fn sample(pid: u32, ppid: u32, cpu_ms: u64, reaped_ms: u64) -> ProcessSample {
         ProcessSample {
             info: Arc::new(ProcessInfo {
-                key: ProcessKey { pid, start: u64::from(pid) },
+                key: ProcessKey {
+                    pid,
+                    start: u64::from(pid),
+                },
                 name: format!("p{pid}"),
                 cmd: vec![],
                 exe: None,
@@ -254,7 +269,10 @@ mod tests {
         let first = snapshot(t, vec![sample(10, 1, 100, 0)]);
         acc.add(&first, &first, &ProcessInterval::between(&first, &first), &keys(&first));
         let second = snapshot(t + Duration::from_secs(1), vec![sample(10, 1, 100, 70)]);
-        assert_eq!(step(&mut acc, &first, &second).reaped_cpu_time, Duration::from_millis(70));
+        assert_eq!(
+            step(&mut acc, &first, &second).reaped_cpu_time,
+            Duration::from_millis(70)
+        );
     }
 
     #[test]
@@ -268,7 +286,10 @@ mod tests {
         let second = snapshot(s(1), vec![sample(10, 1, 0, 0)]);
         assert_eq!(step(&mut acc, &first, &second).reaped_cpu_time, Duration::ZERO);
         let third = snapshot(s(2), vec![sample(10, 1, 0, 450)]);
-        assert_eq!(step(&mut acc, &second, &third).reaped_cpu_time, Duration::from_millis(50));
+        assert_eq!(
+            step(&mut acc, &second, &third).reaped_cpu_time,
+            Duration::from_millis(50)
+        );
     }
 
     #[test]
@@ -278,14 +299,24 @@ mod tests {
         let mut acc = GroupAccumulator::new();
         // sh -> timeout -> busy loop; the loop is killed, timeout reaps it and exits, and sh
         // reaps timeout - all between two samples.
-        let first = snapshot(s(0), vec![sample(10, 1, 5, 0), sample(11, 10, 1, 0), sample(12, 11, 900, 0)]);
+        let first = snapshot(
+            s(0),
+            vec![sample(10, 1, 5, 0), sample(11, 10, 1, 0), sample(12, 11, 900, 0)],
+        );
         acc.add(&first, &first, &ProcessInterval::between(&first, &first), &keys(&first));
         let second = snapshot(s(1), vec![sample(10, 1, 5, 1000)]);
         let usage = step(&mut acc, &first, &second);
-        assert_eq!(usage.reaped_cpu_time, Duration::from_millis(99), "only the unsampled tail is new");
+        assert_eq!(
+            usage.reaped_cpu_time,
+            Duration::from_millis(99),
+            "only the unsampled tail is new"
+        );
         assert_eq!(usage.exited, 2);
         let root = ProcessKey { pid: 10, start: 10 };
-        assert_eq!(acc.counted_for(10, second.get(&root)), Some(Duration::from_millis(1005)));
+        assert_eq!(
+            acc.counted_for(10, second.get(&root)),
+            Some(Duration::from_millis(1005))
+        );
     }
 
     #[test]
@@ -303,7 +334,10 @@ mod tests {
     fn a_whole_tree_exiting_at_once_is_counted_at_its_root() {
         let t = Instant::now();
         let mut acc = GroupAccumulator::new();
-        let first = snapshot(t, vec![sample(10, 1, 100, 0), sample(11, 10, 50, 0), sample(12, 11, 2000, 0)]);
+        let first = snapshot(
+            t,
+            vec![sample(10, 1, 100, 0), sample(11, 10, 50, 0), sample(12, 11, 2000, 0)],
+        );
         acc.add(&first, &first, &ProcessInterval::between(&first, &first), &keys(&first));
         step(&mut acc, &first, &snapshot(t + Duration::from_secs(1), vec![]));
         assert_eq!(acc.counted_for(10, None), Some(Duration::from_millis(2150)));
@@ -315,7 +349,10 @@ mod tests {
         let mut acc = GroupAccumulator::new();
         let first = snapshot(t, vec![sample(10, 1, 100, 0)]);
         acc.add(&first, &first, &ProcessInterval::between(&first, &first), &keys(&first));
-        let second = snapshot(t + Duration::from_secs(1), vec![sample(10, 1, 200, 0), sample(12, 10, 30, 0)]);
+        let second = snapshot(
+            t + Duration::from_secs(1),
+            vec![sample(10, 1, 200, 0), sample(12, 10, 30, 0)],
+        );
         let usage = step(&mut acc, &first, &second);
         assert_eq!(usage.cpu_time, Duration::from_millis(130));
         assert_eq!(usage.processes, 2);

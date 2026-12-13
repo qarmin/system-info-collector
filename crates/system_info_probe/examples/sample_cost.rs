@@ -44,6 +44,8 @@ fn main() {
     let processes = sys.processes().len();
     let basic = probe(ProcessDetail::Basic);
     let full = probe(ProcessDetail::Full);
-    let report = format!("{processes} processes, per sample: sysinfo {sysinfo:?}, probe basic {basic:?}, probe io+status (idle skipped) {full:?}");
+    let report = format!(
+        "{processes} processes, per sample: sysinfo {sysinfo:?}, probe basic {basic:?}, probe io+status (idle skipped) {full:?}"
+    );
     std::fs::write(std::env::temp_dir().join("probe_sample_cost.txt"), report).expect("write report");
 }

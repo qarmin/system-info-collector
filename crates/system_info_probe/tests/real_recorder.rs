@@ -1,13 +1,19 @@
 //! Recording the live machine with every source the platform has.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
 
-use system_info_probe::blocking::{Recorder, RecorderOptions};
-use system_info_probe::process::{Pattern, ProcessDetail, ProcessSamplerConfig, Selector};
-use system_info_probe::recording::{ProcessSeries, Recording, RecordingConfig};
-use system_info_probe::{Sampler, SamplerConfig};
+use system_info_probe::{
+    Sampler, SamplerConfig,
+    blocking::{Recorder, RecorderOptions},
+    process::{Pattern, ProcessDetail, ProcessSamplerConfig, Selector},
+    recording::{ProcessSeries, Recording, RecordingConfig},
+};
 
 fn sampler_config() -> SamplerConfig {
     SamplerConfig {
@@ -26,7 +32,10 @@ fn sampler_config() -> SamplerConfig {
             system_info_probe::disk::DiskMetrics::SpaceAndIo,
         )),
         #[cfg(feature = "network")]
-        interfaces: system_info_probe::network::select(&system_info_probe::network::InterfaceQuery::All { excluded: vec![] }).0,
+        interfaces: system_info_probe::network::select(&system_info_probe::network::InterfaceQuery::All {
+            excluded: vec![],
+        })
+        .0,
         ..SamplerConfig::default()
     }
 }
@@ -57,7 +66,10 @@ fn check(recording: &Recording) {
         let cpu = tick.cpu.as_ref().expect("system CPU recorded");
         assert!((0.0..=100.0).contains(&cpu.total_percent));
         assert_eq!(cpu.per_core_percent.len(), recording.logical_cores);
-        assert!(tick.memory.is_some_and(|m| m.used_bytes > 0 && m.used_bytes <= m.total_bytes));
+        assert!(
+            tick.memory
+                .is_some_and(|m| m.used_bytes > 0 && m.used_bytes <= m.total_bytes)
+        );
         assert_eq!(tick.groups[0].processes, 1, "this test process");
         assert!(tick.elapsed >= Duration::from_millis(50), "{:?}", tick.elapsed);
         assert!(!tick.processes.is_empty());
@@ -133,7 +145,13 @@ fn disks_and_interfaces_are_recorded_when_present() {
     let config = sampler_config();
     let disks = config.disks.as_ref().map_or(0, |(d, _)| d.len());
     let interfaces = config.interfaces.len();
-    let handle = Recorder::spawn(Sampler::new(config).expect("sampler"), RecordingConfig::default(), options(), None).expect("starts");
+    let handle = Recorder::spawn(
+        Sampler::new(config).expect("sampler"),
+        RecordingConfig::default(),
+        options(),
+        None,
+    )
+    .expect("starts");
     let recording = handle.join().expect("records");
     let last = recording.ticks.last().expect("ticks");
     assert_eq!(last.disks.len(), disks);

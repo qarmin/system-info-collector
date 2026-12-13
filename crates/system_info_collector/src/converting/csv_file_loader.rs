@@ -1,29 +1,38 @@
-use std::collections::{BTreeMap, HashMap};
-use std::fs::{File, metadata};
-use std::io::{BufRead, BufReader, Lines};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs::{File, metadata},
+    io::{BufRead, BufReader, Lines},
+};
 
-use crate::collector::csv_compact;
-use crate::collector::enums::{DataType, GeneralInfoGroup, HeaderValues};
-use crate::collector::model::CollectedItemModels;
-use crate::collector::settings::ConvertSettings;
 use anyhow::{Context, Error, Result};
 use log::info;
+
+use crate::collector::{
+    csv_compact,
+    enums::{DataType, GeneralInfoGroup, HeaderValues},
+    model::CollectedItemModels,
+    settings::ConvertSettings,
+};
 
 pub fn load_csv_results(settings: &ConvertSettings) -> Result<CollectedItemModels, Error> {
     info!(
         "Data csv file is {} in size",
         humansize::format_size(
-            metadata(&settings.data_path).context("Failed to get metadata of data file")?.len(),
+            metadata(&settings.data_path)
+                .context("Failed to get metadata of data file")?
+                .len(),
             humansize::BINARY,
         )
     );
 
-    let data_file = File::open(&settings.data_path).context(format!("Failed to open data file {}", &settings.data_path))?;
+    let data_file =
+        File::open(&settings.data_path).context(format!("Failed to open data file {}", settings.data_path))?;
     let data_file = BufReader::new(data_file);
 
     let mut lines_iter = data_file.lines();
 
-    let (swap_total, memory_total, cpu_core_count, check_interval, hashmap_data, start_time) = parse_file_values_data(&mut lines_iter)?;
+    let (swap_total, memory_total, cpu_core_count, check_interval, hashmap_data, start_time) =
+        parse_file_values_data(&mut lines_iter)?;
 
     // GPU names (GPU_0=name, …) and VRAM totals (GPU_VRAM_0=MB, …).
     let gpu_names: Vec<String> = indexed_meta(&hashmap_data, "GPU_").into_values().collect();
@@ -41,8 +50,12 @@ pub fn load_csv_results(settings: &ConvertSettings) -> Result<CollectedItemModel
     // CPU model string (absent in old CSV files).
     let cpu_model = hashmap_data.get("CPU_MODEL").cloned().unwrap_or_default();
 
-    let disk_labels: Vec<String> = labeled_meta(&hashmap_data, "DISK_", "DISK_LABEL_").into_values().collect();
-    let net_labels: Vec<String> = labeled_meta(&hashmap_data, "NET_", "NET_LABEL_").into_values().collect();
+    let disk_labels: Vec<String> = labeled_meta(&hashmap_data, "DISK_", "DISK_LABEL_")
+        .into_values()
+        .collect();
+    let net_labels: Vec<String> = labeled_meta(&hashmap_data, "NET_", "NET_LABEL_")
+        .into_values()
+        .collect();
 
     let (collected_data_names, collected_groups) = parse_header(&mut lines_iter, &hashmap_data)?;
     let collected_data = parse_data(&mut lines_iter, &collected_data_names, cpu_core_count)?;
@@ -191,12 +204,13 @@ fn parse_header(
     let collected_data_names: Vec<DataType> = header_line
         .split(',')
         .map(|item| {
-            DataType::from_column_name(item, &gpu_names, &iface_names, &custom_names, &disk_names, &ping_names).ok_or_else(|| {
-                Error::msg(format!(
-                    "Unknown column \"{item}\" in data file (allowed: {})",
-                    DataType::get_allowed_values()
-                ))
-            })
+            DataType::from_column_name(item, &gpu_names, &iface_names, &custom_names, &disk_names, &ping_names)
+                .ok_or_else(|| {
+                    Error::msg(format!(
+                        "Unknown column \"{item}\" in data file (allowed: {})",
+                        DataType::get_allowed_values()
+                    ))
+                })
         })
         .collect::<Result<_, Error>>()?;
 
@@ -221,28 +235,52 @@ fn parse_header(
     if collected_data_names.iter().any(|e| swap_cols.contains(e)) {
         collected_groups.push(GeneralInfoGroup::SWAP);
     }
-    if collected_data_names.iter().any(|e| e.is_network()) {
+    if collected_data_names
+        .iter()
+        .any(super::super::collector::enums::DataType::is_network)
+    {
         collected_groups.push(GeneralInfoGroup::NETWORK);
     }
-    if collected_data_names.iter().any(|e| e.is_network_total()) {
+    if collected_data_names
+        .iter()
+        .any(super::super::collector::enums::DataType::is_network_total)
+    {
         collected_groups.push(GeneralInfoGroup::NETWORK_TOTAL);
     }
-    if collected_data_names.iter().any(|e| e.is_gpu()) {
+    if collected_data_names
+        .iter()
+        .any(super::super::collector::enums::DataType::is_gpu)
+    {
         collected_groups.push(GeneralInfoGroup::GPU);
     }
-    if collected_data_names.iter().any(|e| e.is_disk_space()) {
+    if collected_data_names
+        .iter()
+        .any(super::super::collector::enums::DataType::is_disk_space)
+    {
         collected_groups.push(GeneralInfoGroup::DISK);
     }
-    if collected_data_names.iter().any(|e| e.is_disk_busy()) {
+    if collected_data_names
+        .iter()
+        .any(super::super::collector::enums::DataType::is_disk_busy)
+    {
         collected_groups.push(GeneralInfoGroup::DISK_BUSY);
     }
-    if collected_data_names.iter().any(|e| e.is_disk_io()) {
+    if collected_data_names
+        .iter()
+        .any(super::super::collector::enums::DataType::is_disk_io)
+    {
         collected_groups.push(GeneralInfoGroup::DISK_IO);
     }
-    if collected_data_names.iter().any(|e| e.is_ping_latency()) {
+    if collected_data_names
+        .iter()
+        .any(super::super::collector::enums::DataType::is_ping_latency)
+    {
         collected_groups.push(GeneralInfoGroup::PING_LATENCY);
     }
-    if collected_data_names.iter().any(|e| e.is_ping_loss()) {
+    if collected_data_names
+        .iter()
+        .any(super::super::collector::enums::DataType::is_ping_loss)
+    {
         collected_groups.push(GeneralInfoGroup::PING_LOSS);
     }
 
@@ -291,5 +329,12 @@ fn parse_file_values_data(lines_iter: &mut Lines<BufReader<File>>) -> Result<Par
         .parse::<f64>()
         .context("Failed to parse UNIX_TIMESTAMP_START_TIME")?;
 
-    Ok((swap_total, memory_total, cpu_core_count, check_interval, map, start_time))
+    Ok((
+        swap_total,
+        memory_total,
+        cpu_core_count,
+        check_interval,
+        map,
+        start_time,
+    ))
 }

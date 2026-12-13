@@ -1,7 +1,9 @@
 //! A recording as named time series, the common ground of CSV export and charts.
 
-use system_info_probe::process::GroupUsage;
-use system_info_probe::recording::{Recording, Tick};
+use system_info_probe::{
+    process::GroupUsage,
+    recording::{Recording, Tick},
+};
 
 const MIB: f64 = 1_048_576.0;
 #[cfg(feature = "disk")]
@@ -190,7 +192,11 @@ pub fn series(recording: &Recording, options: SeriesOptions) -> Vec<Series> {
             Unit::Mib,
             &format!("{name}.rss"),
             name.clone(),
-            per_tick(&|t| group_at(t, index).filter(|g| g.processes > 0).map(|g| g.rss_bytes as f64 / MIB)),
+            per_tick(&|t| {
+                group_at(t, index)
+                    .filter(|g| g.processes > 0)
+                    .map(|g| g.rss_bytes as f64 / MIB)
+            }),
         ));
         out.push(Series::new(
             SeriesKind::GroupProcesses,
@@ -215,7 +221,7 @@ pub fn series(recording: &Recording, options: SeriesOptions) -> Vec<Series> {
                 SeriesKind::ProcessMemory,
                 Unit::Mib,
                 &format!("{name}.rss"),
-                name.clone(),
+                name,
                 per_tick(&|t| t.processes.get(key).map(|p| p.rss_bytes as f64 / MIB)),
             ));
         }
@@ -251,7 +257,7 @@ pub fn series(recording: &Recording, options: SeriesOptions) -> Vec<Series> {
             SeriesKind::DiskUsed,
             Unit::Gib,
             &format!("{name}.used"),
-            label.clone(),
+            label,
             per_tick(&|t| at(t)?.space.map(|s| s.used_bytes() as f64 / GIB)),
         ));
     }

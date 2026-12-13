@@ -1,8 +1,10 @@
 use log::{info, warn};
 use serde::Serialize;
-use system_info_probe::disk::{self, DiskNote, DiskQuery, Filesystem, TrackedDisk};
-use system_info_probe::gpu::{self, Gpu, GpuDiscovery};
-use system_info_probe::network::{self, Interface, InterfaceQuery};
+use system_info_probe::{
+    disk::{self, DiskNote, DiskQuery, Filesystem, TrackedDisk},
+    gpu::{self, Gpu, GpuDiscovery},
+    network::{self, Interface, InterfaceQuery},
+};
 
 /// A GPU being tracked, at its column index.
 #[derive(Debug, Clone)]
@@ -117,7 +119,7 @@ pub struct RuntimeDiscovery {
 }
 
 /// Reading the Vivante idle register through /dev/mem while galcore has the GPU power-gated hangs
-/// the whole SoC, so Vivante GPUs are not looked for.
+/// the whole `SoC`, so Vivante GPUs are not looked for.
 pub fn discover_gpus() -> Vec<DiscoveredGpu> {
     let gpus: Vec<DiscoveredGpu> = gpu::discover(GpuDiscovery {
         allow_vivante_register_reads: false,
@@ -214,7 +216,12 @@ pub fn list_real_disks(excluded: &[String]) {
         info!("  {}", describe_filesystem(fs));
     }
     info!("Disks tracked by --all-disks:");
-    let (tracked, notes) = disk::select(&all, &DiskQuery::All { excluded: excluded.to_vec() });
+    let (tracked, notes) = disk::select(
+        &all,
+        &DiskQuery::All {
+            excluded: excluded.to_vec(),
+        },
+    );
     log_disk_notes(&notes);
     for disk in tracked {
         info!("  {}", describe_filesystem(&disk.filesystem));
@@ -250,7 +257,9 @@ pub fn discover_disks(requested: &[String], all_disks: bool, excluded: &[String]
             .join(", ")
     );
     let query = if all_disks {
-        DiskQuery::All { excluded: excluded.to_vec() }
+        DiskQuery::All {
+            excluded: excluded.to_vec(),
+        }
     } else {
         DiskQuery::Requested(requested.to_vec())
     };
@@ -263,8 +272,16 @@ pub fn discover_disks(requested: &[String], all_disks: bool, excluded: &[String]
         .collect();
     for disk in &disks {
         match &disk.tracked.stat_name {
-            Some(name) => info!("Tracking disk {}: {} (I/O counters from {name})", disk.disk_index, disk.display_label()),
-            None => info!("Tracking disk {}: {} (no I/O counters available)", disk.disk_index, disk.display_label()),
+            Some(name) => info!(
+                "Tracking disk {}: {} (I/O counters from {name})",
+                disk.disk_index,
+                disk.display_label()
+            ),
+            None => info!(
+                "Tracking disk {}: {} (no I/O counters available)",
+                disk.disk_index,
+                disk.display_label()
+            ),
         }
     }
     disks
@@ -279,8 +296,16 @@ pub fn list_real_interfaces(excluded: &[String]) {
     }
     info!("Available network interfaces:");
     for interface in interfaces {
-        let note = if excluded.contains(&interface.name) { " - excluded" } else { "" };
-        let label = DiscoveredInterface { iface_index: 0, interface }.display_label();
+        let note = if excluded.contains(&interface.name) {
+            " - excluded"
+        } else {
+            ""
+        };
+        let label = DiscoveredInterface {
+            iface_index: 0,
+            interface,
+        }
+        .display_label();
         info!("  {label}{note}");
     }
 }
@@ -292,7 +317,9 @@ pub fn discover_interfaces(requested: &[String], all_networks: bool, excluded: &
         return vec![];
     }
     let query = if all_networks {
-        InterfaceQuery::All { excluded: excluded.to_vec() }
+        InterfaceQuery::All {
+            excluded: excluded.to_vec(),
+        }
     } else {
         InterfaceQuery::Requested(requested.to_vec())
     };
@@ -306,7 +333,11 @@ pub fn discover_interfaces(requested: &[String], all_networks: bool, excluded: &
         .map(|(iface_index, interface)| DiscoveredInterface { iface_index, interface })
         .collect();
     for interface in &interfaces {
-        info!("Discovered network interface {}: {}", interface.iface_index, interface.display_label());
+        info!(
+            "Discovered network interface {}: {}",
+            interface.iface_index,
+            interface.display_label()
+        );
     }
     interfaces
 }
@@ -335,9 +366,15 @@ mod tests {
 
     #[test]
     fn labels_disks_with_device_and_size() {
-        assert_eq!(disk("/home", "/dev/nvme1n1", 915).display_label(), "/home (nvme1n1 915 GB)");
+        assert_eq!(
+            disk("/home", "/dev/nvme1n1", 915).display_label(),
+            "/home (nvme1n1 915 GB)"
+        );
         // Size is left out when the filesystem does not report one.
-        assert_eq!(disk("/mnt/share", "//server/share", 0).display_label(), "/mnt/share (share)");
+        assert_eq!(
+            disk("/mnt/share", "//server/share", 0).display_label(),
+            "/mnt/share (share)"
+        );
     }
 
     #[test]

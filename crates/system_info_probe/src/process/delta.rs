@@ -1,5 +1,7 @@
-use std::collections::{BTreeMap, HashMap};
-use std::time::Duration;
+use std::{
+    collections::{BTreeMap, HashMap},
+    time::Duration,
+};
 
 use super::{IoCounters, ProcessKey, ProcessSnapshot};
 
@@ -36,7 +38,12 @@ pub struct ProcessInterval {
 
 impl ProcessInterval {
     pub fn between(earlier: &ProcessSnapshot, later: &ProcessSnapshot) -> Self {
-        let exited: Vec<ProcessKey> = earlier.processes.keys().filter(|k| !later.processes.contains_key(k)).copied().collect();
+        let exited: Vec<ProcessKey> = earlier
+            .processes
+            .keys()
+            .filter(|k| !later.processes.contains_key(k))
+            .copied()
+            .collect();
 
         let mut folded: HashMap<u32, IoCounters> = HashMap::new();
         for key in &exited {
@@ -54,7 +61,9 @@ impl ProcessInterval {
             if before.is_none() {
                 started.push(*key);
             }
-            let cpu_time = now.cpu_time.saturating_sub(before.map_or(Duration::ZERO, |b| b.cpu_time));
+            let cpu_time = now
+                .cpu_time
+                .saturating_sub(before.map_or(Duration::ZERO, |b| b.cpu_time));
             let reaped_children_cpu_time = match (now.reaped_children_cpu_time, before) {
                 (Some(now), Some(before)) => before.reaped_children_cpu_time.map(|b| now.saturating_sub(b)),
                 (Some(now), None) => Some(now),
@@ -110,8 +119,7 @@ impl ProcessInterval {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::time::Instant;
+    use std::{sync::Arc, time::Instant};
 
     use super::*;
     use crate::process::{ProcessInfo, ProcessSample, ProcessState};
@@ -119,7 +127,10 @@ mod tests {
     fn sample(pid: u32, ppid: u32, cpu_ms: u64, reaped_ms: u64, io: Option<IoCounters>) -> ProcessSample {
         ProcessSample {
             info: Arc::new(ProcessInfo {
-                key: ProcessKey { pid, start: u64::from(pid) },
+                key: ProcessKey {
+                    pid,
+                    start: u64::from(pid),
+                },
                 name: format!("p{pid}"),
                 cmd: vec![],
                 exe: None,
@@ -182,9 +193,15 @@ mod tests {
         let child_total = 8 << 20;
         let earlier = snapshot(
             start,
-            vec![sample(1, 0, 0, 0, Some(wchar(0))), sample(2, 1, 0, 0, Some(wchar(child_total)))],
+            vec![
+                sample(1, 0, 0, 0, Some(wchar(0))),
+                sample(2, 1, 0, 0, Some(wchar(child_total))),
+            ],
         );
-        let later = snapshot(start + Duration::from_secs(1), vec![sample(1, 0, 0, 0, Some(wchar(own + child_total)))]);
+        let later = snapshot(
+            start + Duration::from_secs(1),
+            vec![sample(1, 0, 0, 0, Some(wchar(own + child_total)))],
+        );
         let delta = ProcessInterval::between(&earlier, &later)
             .deltas
             .values()
@@ -198,7 +215,13 @@ mod tests {
     #[test]
     fn never_reports_negative_own_io_when_the_fold_lands_late() {
         let start = Instant::now();
-        let earlier = snapshot(start, vec![sample(1, 0, 0, 0, Some(wchar(0))), sample(2, 1, 0, 0, Some(wchar(8 << 20)))]);
+        let earlier = snapshot(
+            start,
+            vec![
+                sample(1, 0, 0, 0, Some(wchar(0))),
+                sample(2, 1, 0, 0, Some(wchar(8 << 20))),
+            ],
+        );
         let later = snapshot(start + Duration::from_secs(1), vec![sample(1, 0, 0, 0, Some(wchar(0)))]);
         let delta = ProcessInterval::between(&earlier, &later)
             .deltas
@@ -214,7 +237,10 @@ mod tests {
     fn io_unreadable_in_either_snapshot_is_unknown() {
         let start = Instant::now();
         let earlier = snapshot(start, vec![sample(1, 0, 0, 0, None)]);
-        let later = snapshot(start + Duration::from_secs(1), vec![sample(1, 0, 0, 0, Some(wchar(10)))]);
+        let later = snapshot(
+            start + Duration::from_secs(1),
+            vec![sample(1, 0, 0, 0, Some(wchar(10)))],
+        );
         let delta = ProcessInterval::between(&earlier, &later)
             .deltas
             .values()

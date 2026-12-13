@@ -1,22 +1,28 @@
-use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::{
+    net::IpAddr,
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 use log::{info, warn};
-use system_info_probe::ping::PingTarget;
-use system_info_probe::tokio::{AsyncPinger, resolve};
+use system_info_probe::{
+    ping::PingTarget,
+    tokio::{AsyncPinger, resolve},
+};
 use tokio::time::MissedTickBehavior;
 
-use crate::collector::discovery::RuntimeDiscovery;
-use crate::collector::settings::CollectSettings;
-use crate::collector::shared_state::SharedState;
+use crate::collector::{discovery::RuntimeDiscovery, settings::CollectSettings, shared_state::SharedState};
 
 const ADDRESS_REFRESH: Duration = Duration::from_secs(10);
 
 /// Checks that an ICMP socket can be opened at all, with a hint on what permission is missing.
 pub fn check_permission() -> Result<(), String> {
-    AsyncPinger::new().map(drop).map_err(|e| format!("Ping metrics disabled - {e}"))
+    AsyncPinger::new()
+        .map(drop)
+        .map_err(|e| format!("Ping metrics disabled - {e}"))
 }
 
 struct Target {
@@ -32,7 +38,10 @@ impl Target {
             if address != self.address || self.refreshed_at.is_none() {
                 match address {
                     Some(ip) => info!("Ping target {} is {ip}", self.target),
-                    None => warn!("Ping target {} has no address, counting its requests as lost", self.target),
+                    None => warn!(
+                        "Ping target {} has no address, counting its requests as lost",
+                        self.target
+                    ),
                 }
             }
             self.address = address;
@@ -43,9 +52,14 @@ impl Target {
 }
 
 /// One echo per target every `ping_interval_secs`, all sent together; each result is added to
-/// `state.ping_windows[target_index]` as soon as it is known, and file_writer drains the windows
+/// `state.ping_windows[target_index]` as soon as it is known, and `file_writer` drains the windows
 /// per row.
-pub async fn run(settings: Arc<CollectSettings>, state: Arc<RwLock<SharedState>>, shutdown: Arc<AtomicBool>, discovery: Arc<RuntimeDiscovery>) {
+pub async fn run(
+    settings: Arc<CollectSettings>,
+    state: Arc<RwLock<SharedState>>,
+    shutdown: Arc<AtomicBool>,
+    discovery: Arc<RuntimeDiscovery>,
+) {
     let timeout = Duration::from_secs_f32(settings.ping_timeout_secs);
     let mut targets: Vec<Target> = discovery
         .ping_targets
@@ -82,7 +96,9 @@ pub async fn run(settings: Arc<CollectSettings>, state: Arc<RwLock<SharedState>>
             };
             let addresses: Vec<IpAddr> = addressed.iter().map(|(_, address)| *address).collect();
             pinger
-                .ping_each(&addresses, timeout, |position, rtt| record(&state, addressed[position].0, rtt))
+                .ping_each(&addresses, timeout, |position, rtt| {
+                    record(&state, addressed[position].0, rtt)
+                })
                 .await;
         });
     }

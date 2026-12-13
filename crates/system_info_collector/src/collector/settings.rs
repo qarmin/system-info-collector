@@ -7,7 +7,7 @@ pub struct FindingStruct {
 }
 
 /// How to split the output when converting a CSV to HTML.
-#[derive(Default, Clone, Debug, PartialEq)]
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub enum SplitMode {
     /// Single output file containing all data.
     #[default]
@@ -36,25 +36,25 @@ pub const MAX_BUFFER_SAMPLES: usize = 1_000_000;
 
 #[derive(Default, Clone, Debug)]
 pub struct CollectSettings {
-    /// Main check interval (seconds) — how often file_writer writes a CSV row.
+    /// Main check interval (seconds) - how often `file_writer` writes a CSV row.
     pub check_interval: f32,
-    /// Interval at which system_worker refreshes CPU / memory / processes.
+    /// Interval at which `system_worker` refreshes CPU / memory / processes.
     pub sysinfo_interval_secs: f32,
-    /// Interval at which network_worker refreshes network counters.
+    /// Interval at which `network_worker` refreshes network counters.
     pub network_interval_secs: f32,
-    /// Interval at which gpu_worker polls the GPUs.
+    /// Interval at which `gpu_worker` polls the GPUs.
     pub gpu_interval_secs: f32,
-    /// Interval at which disk stats are refreshed inside file_writer.
+    /// Interval at which disk stats are refreshed inside `file_writer`.
     pub disk_interval_secs: f32,
-    /// Interval at which disk_io_worker samples the cumulative I/O counters.
+    /// Interval at which `disk_io_worker` samples the cumulative I/O counters.
     pub disk_io_interval_secs: f32,
-    /// Interval at which ping_worker sends an echo request to every target.
+    /// Interval at which `ping_worker` sends an echo request to every target.
     #[cfg_attr(
         not(any(target_os = "linux", target_os = "macos")),
         expect(dead_code, reason = "ping is Linux and macOS only")
     )]
     pub ping_interval_secs: f32,
-    /// How long ping_worker waits for a reply before counting the request as lost.
+    /// How long `ping_worker` waits for a reply before counting the request as lost.
     #[cfg_attr(
         not(any(target_os = "linux", target_os = "macos")),
         expect(dead_code, reason = "ping is Linux and macOS only")
@@ -83,13 +83,13 @@ pub struct CollectSettings {
     pub buffer_seconds: f32,
     /// Where process recordings started from the web UI are written.
     pub session_dir: String,
-    /// Disk mount points or device names to track (empty + !all_disks = no disk monitoring).
+    /// Disk mount points or device names to track (empty + !`all_disks` = no disk monitoring).
     pub disk_mount_points: Vec<String>,
     /// If true, track all available non-virtual disks.
     pub all_disks: bool,
     /// Mount points or device names to leave out of `all_disks`.
     pub excluded_disks: Vec<String>,
-    /// Specific network interface names to track (empty + !all_networks = no network collection).
+    /// Specific network interface names to track (empty + !`all_networks` = no network collection).
     pub network_interfaces: Vec<String>,
     /// If true, track all available non-virtual network interfaces.
     pub all_networks: bool,

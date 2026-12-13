@@ -1,21 +1,25 @@
 //! Turning a sequence of [`Snapshot`]s into time series.  Pure: no I/O and no clocks, so the
 //! blocking and the tokio recorders produce identical recordings from identical snapshots.
 
-use std::collections::{BTreeMap, HashSet};
-use std::sync::Arc;
-use std::time::Duration;
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 #[cfg(feature = "disk")]
 use crate::disk::{DiskIoRates, DiskSpace};
-use crate::gpu::GpuReading;
 #[cfg(feature = "network")]
 use crate::network::{NetworkCounters, NetworkRates};
-use crate::process::{
-    GroupAccumulator, GroupUsage, IoCounters, ProcessInfo, ProcessInterval, ProcessKey, ProcessSnapshot, ProcessState, Selection, Selector,
-    StatusDetail,
+use crate::{
+    gpu::GpuReading,
+    process::{
+        GroupAccumulator, GroupUsage, IoCounters, ProcessInfo, ProcessInterval, ProcessKey, ProcessSnapshot,
+        ProcessState, Selection, Selector, StatusDetail,
+    },
+    snapshot::{Snapshot, Sources},
+    system::{CpuUsage, MemoryInfo},
 };
-use crate::snapshot::{Snapshot, Sources};
-use crate::system::{CpuUsage, MemoryInfo};
 
 /// Which processes get their own series, beyond the group totals.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -36,7 +40,7 @@ pub struct RecordingConfig {
 }
 
 /// One process within one tick.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ProcessTick {
     pub cpu_time: Duration,
@@ -101,7 +105,11 @@ fn add_duration(a: Option<Duration>, b: Option<Duration>) -> Option<Duration> {
 /// Time-weighted mean of two rates over intervals of `a_secs` and `b_secs`.
 fn weighted(a: f64, a_secs: f64, b: f64, b_secs: f64) -> f64 {
     let total = a_secs + b_secs;
-    if total <= 0.0 { b } else { (a * a_secs + b * b_secs) / total }
+    if total <= 0.0 {
+        b
+    } else {
+        (a * a_secs + b * b_secs) / total
+    }
 }
 
 impl Tick {
@@ -111,7 +119,8 @@ impl Tick {
         let (a, b) = (self.elapsed.as_secs_f64(), later.elapsed.as_secs_f64());
         self.cpu = match (self.cpu.take(), later.cpu) {
             (Some(mut mine), Some(theirs)) => {
-                mine.total_percent = weighted(f64::from(mine.total_percent), a, f64::from(theirs.total_percent), b) as f32;
+                mine.total_percent =
+                    weighted(f64::from(mine.total_percent), a, f64::from(theirs.total_percent), b) as f32;
                 for (core, other) in mine.per_core_percent.iter_mut().zip(&theirs.per_core_percent) {
                     *core = weighted(f64::from(*core), a, f64::from(*other), b) as f32;
                 }
@@ -136,7 +145,8 @@ impl Tick {
             match self.processes.get_mut(&key) {
                 Some(mine) => {
                     mine.cpu_time += theirs.cpu_time;
-                    mine.reaped_children_cpu_time = add_duration(mine.reaped_children_cpu_time, theirs.reaped_children_cpu_time);
+                    mine.reaped_children_cpu_time =
+                        add_duration(mine.reaped_children_cpu_time, theirs.reaped_children_cpu_time);
                     mine.io = add_io(mine.io, theirs.io);
                     mine.inherited_io = add_io(mine.inherited_io, theirs.inherited_io);
                     mine.rss_bytes = theirs.rss_bytes;
@@ -154,7 +164,11 @@ impl Tick {
             mine.space = theirs.space.or(mine.space);
             mine.io = match (mine.io, theirs.io) {
                 (Some(x), Some(y)) => Some(DiskIoRates {
-                    busy_percent: x.busy_percent.zip(y.busy_percent).map(|(x, y)| weighted(x, a, y, b)).or(y.busy_percent),
+                    busy_percent: x
+                        .busy_percent
+                        .zip(y.busy_percent)
+                        .map(|(x, y)| weighted(x, a, y, b))
+                        .or(y.busy_percent),
                     read_bytes_per_sec: weighted(x.read_bytes_per_sec, a, y.read_bytes_per_sec, b),
                     write_bytes_per_sec: weighted(x.write_bytes_per_sec, a, y.write_bytes_per_sec, b),
                 }),
@@ -182,7 +196,11 @@ impl Tick {
     /// 100 means one core fully busy.
     pub fn cpu_percent_of_core(&self, cpu_time: Duration) -> f64 {
         let elapsed = self.elapsed.as_secs_f64();
-        if elapsed <= 0.0 { 0.0 } else { cpu_time.as_secs_f64() * 100.0 / elapsed }
+        if elapsed <= 0.0 {
+            0.0
+        } else {
+            cpu_time.as_secs_f64() * 100.0 / elapsed
+        }
     }
 }
 
@@ -301,11 +319,17 @@ impl RecordingBuilder {
     /// whoever reaped it (`wait4` for a spawned command).  That tail, including children it reaped
     /// in the meantime, is otherwise lost with the process.
     pub fn credit_final_cpu(&mut self, group: usize, pid: u32, final_total: Duration) {
-        let alive = self.previous.as_ref().and_then(|s| s.processes.as_ref()).and_then(|p| p.by_pid(pid));
+        let alive = self
+            .previous
+            .as_ref()
+            .and_then(|s| s.processes.as_ref())
+            .and_then(|p| p.by_pid(pid));
         let (Some(accumulator), Some(tick)) = (self.accumulators.get(group), self.recording.ticks.last_mut()) else {
             return;
         };
-        let Some(counted) = accumulator.counted_for(pid, alive) else { return };
+        let Some(counted) = accumulator.counted_for(pid, alive) else {
+            return;
+        };
         if let Some(usage) = tick.groups.get_mut(group) {
             usage.reaped_cpu_time += final_total.saturating_sub(counted);
         }
@@ -328,7 +352,9 @@ impl RecordingBuilder {
     fn tick(&mut self, earlier: &Snapshot, later: &Snapshot, members: &[HashSet<ProcessKey>]) -> Tick {
         let index = self.recording.ticks.len();
         let mut tick = Tick {
-            offset: later.taken_at.saturating_duration_since(self.first_taken_at.unwrap_or(earlier.taken_at)),
+            offset: later
+                .taken_at
+                .saturating_duration_since(self.first_taken_at.unwrap_or(earlier.taken_at)),
             elapsed: later.taken_at.saturating_duration_since(earlier.taken_at),
             cpu: match (&earlier.system, &later.system) {
                 (Some(before), Some(now)) => now.cpu_usage_since(before),
@@ -408,7 +434,11 @@ impl RecordingBuilder {
 #[cfg(feature = "disk")]
 fn disk_ticks(earlier: &Snapshot, later: &Snapshot) -> Vec<DiskTick> {
     let Some(now) = &later.disks else { return Vec::new() };
-    let rates = earlier.disks.as_ref().map(|before| now.io_since(before)).unwrap_or_default();
+    let rates = earlier
+        .disks
+        .as_ref()
+        .map(|before| now.io_since(before))
+        .unwrap_or_default();
     now.space
         .iter()
         .enumerate()
@@ -422,7 +452,11 @@ fn disk_ticks(earlier: &Snapshot, later: &Snapshot) -> Vec<DiskTick> {
 #[cfg(feature = "network")]
 fn network_ticks(earlier: &Snapshot, later: &Snapshot) -> Vec<NetworkTick> {
     let Some(now) = &later.networks else { return Vec::new() };
-    let rates = earlier.networks.as_ref().map(|before| now.rates_since(before)).unwrap_or_default();
+    let rates = earlier
+        .networks
+        .as_ref()
+        .map(|before| now.rates_since(before))
+        .unwrap_or_default();
     now.counters
         .iter()
         .enumerate()
@@ -443,7 +477,10 @@ mod tests {
     fn process(pid: u32, ppid: u32, cpu_ms: u64) -> ProcessSample {
         ProcessSample {
             info: Arc::new(ProcessInfo {
-                key: ProcessKey { pid, start: u64::from(pid) },
+                key: ProcessKey {
+                    pid,
+                    start: u64::from(pid),
+                },
                 name: format!("p{pid}"),
                 cmd: vec![format!("p{pid}")],
                 exe: None,
@@ -489,10 +526,17 @@ mod tests {
             groups: vec![("app".to_string(), Selector::Tree(10))],
             process_series: ProcessSeries::GroupMembers,
         });
-        assert!(builder.push(snapshot(s(0), vec![process(1, 0, 0), process(10, 1, 100)])).is_none());
+        assert!(
+            builder
+                .push(snapshot(s(0), vec![process(1, 0, 0), process(10, 1, 100)]))
+                .is_none()
+        );
 
         let tick = builder
-            .push(snapshot(s(500), vec![process(1, 0, 0), process(10, 1, 200), process(11, 10, 50)]))
+            .push(snapshot(
+                s(500),
+                vec![process(1, 0, 0), process(10, 1, 200), process(11, 10, 50)],
+            ))
             .expect("second snapshot makes a tick")
             .clone();
         assert_eq!(tick.offset, Duration::from_millis(500));
@@ -506,10 +550,18 @@ mod tests {
         assert_eq!(recording.ticks.len(), 2);
         assert!((recording.start_unix - 1000.0).abs() < f64::EPSILON);
         assert_eq!(recording.logical_cores, 2);
-        let child = recording.processes.values().find(|p| p.info.key.pid == 11).expect("child recorded");
+        let child = recording
+            .processes
+            .values()
+            .find(|p| p.info.key.pid == 11)
+            .expect("child recorded");
         assert!(!child.alive_at_end);
         assert_eq!((child.first_tick, child.last_tick), (0, 0));
-        let root = recording.processes.values().find(|p| p.info.key.pid == 10).expect("root recorded");
+        let root = recording
+            .processes
+            .values()
+            .find(|p| p.info.key.pid == 10)
+            .expect("root recorded");
         assert!(root.alive_at_end);
         assert_eq!(recording.duration(), Duration::from_secs(1));
     }

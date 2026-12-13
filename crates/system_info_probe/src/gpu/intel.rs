@@ -1,5 +1,7 @@
-use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 use super::GpuReading;
 
@@ -21,7 +23,10 @@ impl IntelReader {
         ]
         .into_iter()
         .find(|path| path.exists());
-        Self { rc6_path, previous: None }
+        Self {
+            rc6_path,
+            previous: None,
+        }
     }
 
     pub fn read(&mut self, now: Instant) -> GpuReading {
@@ -31,9 +36,10 @@ impl IntelReader {
             .and_then(|path| std::fs::read_to_string(path).ok())
             .and_then(|s| s.trim().parse::<u64>().ok());
         let utilization_percent = match (rc6_ms, self.previous) {
-            (Some(rc6), Some((previous_rc6, previous_at))) => {
-                busy_percent(rc6.saturating_sub(previous_rc6), now.duration_since(previous_at).as_millis() as u64)
-            }
+            (Some(rc6), Some((previous_rc6, previous_at))) => busy_percent(
+                rc6.saturating_sub(previous_rc6),
+                now.duration_since(previous_at).as_millis() as u64,
+            ),
             _ => None,
         };
         self.previous = rc6_ms.map(|rc6| (rc6, now));

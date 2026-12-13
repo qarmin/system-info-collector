@@ -1,9 +1,13 @@
-use std::fs::{self, File, OpenOptions};
-use std::io::{BufWriter, Write};
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{BufWriter, Write},
+    path::Path,
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant, SystemTime},
+};
 
 /// Format a float with at most 2 decimal places, stripping trailing zeros
 /// (and the decimal point itself when not needed).
@@ -36,15 +40,19 @@ fn trim_decimals(s: String) -> String {
 use anyhow::{Context, Error};
 use chrono::Utc;
 use log::{error, info};
-use system_info_probe::disk::{self, DiskSpace};
-use system_info_probe::system::MachineInfo;
+use system_info_probe::{
+    disk::{self, DiskSpace},
+    system::MachineInfo,
+};
 
-use crate::collector::csv_compact;
-use crate::collector::discovery::RuntimeDiscovery;
-use crate::collector::enums::{DataType, HeaderValues, SimpleDataCollectionMode, network_rate_columns};
-use crate::collector::settings::CollectSettings;
-use crate::collector::shared_state::SharedState;
-use crate::collector::workers::system_worker::bytes_to_mb;
+use crate::collector::{
+    csv_compact,
+    discovery::RuntimeDiscovery,
+    enums::{DataType, HeaderValues, SimpleDataCollectionMode, network_rate_columns},
+    settings::CollectSettings,
+    shared_state::SharedState,
+    workers::system_worker::bytes_to_mb,
+};
 
 /// Spawned as a tokio task.  Wakes every `check_interval` seconds, clones the
 /// latest snapshots out of `SharedState` (brief read-lock), formats a CSV row,
@@ -114,7 +122,9 @@ pub async fn run<F>(
         };
 
         // One statvfs per tracked disk, at disk_interval_secs rate.
-        if has_disk_space_modes && last_disk_refresh.is_none_or(|t: Instant| t.elapsed().as_millis() >= disk_interval_ms) {
+        if has_disk_space_modes
+            && last_disk_refresh.is_none_or(|t: Instant| t.elapsed().as_millis() >= disk_interval_ms)
+        {
             disk_space = disks.iter().map(|d| disk::space(d.mount_point())).collect();
             last_disk_refresh = Some(Instant::now());
         }
@@ -123,47 +133,86 @@ pub async fn run<F>(
         let mut row: Vec<String> = Vec::with_capacity(16);
         row.push(fmt_f64(seconds_since_start));
 
-        let has_rx = settings.collection_mode.contains(&SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC);
-        let has_tx = settings.collection_mode.contains(&SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC);
+        let has_rx = settings
+            .collection_mode
+            .contains(&SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC);
+        let has_tx = settings
+            .collection_mode
+            .contains(&SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC);
         let mut network_rate_written = false;
 
         for mode in &settings.collection_mode {
             match mode {
                 SimpleDataCollectionMode::CPU_USAGE_TOTAL => {
-                    row.push(sysinfo_snap.as_ref().map_or("-1".to_string(), |s| fmt_f64(s.cpu_usage_total)));
+                    row.push(
+                        sysinfo_snap
+                            .as_ref()
+                            .map_or("-1".to_string(), |s| fmt_f64(s.cpu_usage_total)),
+                    );
                 }
                 SimpleDataCollectionMode::CPU_USAGE_PER_CORE => {
                     row.push(sysinfo_snap.as_ref().map_or("-1".to_string(), |s| {
-                        s.cpu_usage_per_core.iter().map(|v| format!("{v:.0}")).collect::<Vec<_>>().join(";")
+                        s.cpu_usage_per_core
+                            .iter()
+                            .map(|v| format!("{v:.0}"))
+                            .collect::<Vec<_>>()
+                            .join(";")
                     }));
                 }
                 SimpleDataCollectionMode::MEMORY_USED => {
-                    row.push(sysinfo_snap.as_ref().map_or("-1".to_string(), |s| fmt_mb(s.memory_used_mb)));
+                    row.push(
+                        sysinfo_snap
+                            .as_ref()
+                            .map_or("-1".to_string(), |s| fmt_mb(s.memory_used_mb)),
+                    );
                 }
                 SimpleDataCollectionMode::MEMORY_FREE => {
-                    row.push(sysinfo_snap.as_ref().map_or("-1".to_string(), |s| fmt_mb(s.memory_free_mb)));
+                    row.push(
+                        sysinfo_snap
+                            .as_ref()
+                            .map_or("-1".to_string(), |s| fmt_mb(s.memory_free_mb)),
+                    );
                 }
                 SimpleDataCollectionMode::MEMORY_AVAILABLE => {
-                    row.push(sysinfo_snap.as_ref().map_or("-1".to_string(), |s| fmt_mb(s.memory_available_mb)));
+                    row.push(
+                        sysinfo_snap
+                            .as_ref()
+                            .map_or("-1".to_string(), |s| fmt_mb(s.memory_available_mb)),
+                    );
                 }
                 SimpleDataCollectionMode::SWAP_USED => {
-                    row.push(sysinfo_snap.as_ref().map_or("-1".to_string(), |s| fmt_mb(s.swap_used_mb)));
+                    row.push(
+                        sysinfo_snap
+                            .as_ref()
+                            .map_or("-1".to_string(), |s| fmt_mb(s.swap_used_mb)),
+                    );
                 }
                 SimpleDataCollectionMode::SWAP_FREE => {
-                    row.push(sysinfo_snap.as_ref().map_or("-1".to_string(), |s| fmt_mb(s.swap_free_mb)));
+                    row.push(
+                        sysinfo_snap
+                            .as_ref()
+                            .map_or("-1".to_string(), |s| fmt_mb(s.swap_free_mb)),
+                    );
                 }
                 // Network rate modes expand to one column per discovered interface,
                 // interleaved rx/tx per interface (see `network_rate_columns`).
                 // Values are written in MB/s (bytes ÷ 1 048 576) for readability.
-                SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC | SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC => {
+                SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC
+                | SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC => {
                     if !network_rate_written {
                         network_rate_written = true;
                         for snap in &network_snaps {
                             if has_rx {
-                                row.push(snap.as_ref().map_or("-1".to_string(), |n| fmt_f64(n.rx_bytes_per_sec / 1_048_576.0)));
+                                row.push(
+                                    snap.as_ref()
+                                        .map_or("-1".to_string(), |n| fmt_f64(n.rx_bytes_per_sec / 1_048_576.0)),
+                                );
                             }
                             if has_tx {
-                                row.push(snap.as_ref().map_or("-1".to_string(), |n| fmt_f64(n.tx_bytes_per_sec / 1_048_576.0)));
+                                row.push(
+                                    snap.as_ref()
+                                        .map_or("-1".to_string(), |n| fmt_f64(n.tx_bytes_per_sec / 1_048_576.0)),
+                                );
                             }
                         }
                     }
@@ -171,32 +220,41 @@ pub async fn run<F>(
                 // Cumulative RX/TX totals since interface up, in MB - own chart, separate from the rate above.
                 SimpleDataCollectionMode::NETWORK_TOTAL => {
                     for snap in &network_snaps {
-                        match snap {
-                            Some(n) => {
-                                row.push(fmt_f64(n.total_rx_bytes as f64 / 1_048_576.0));
-                                row.push(fmt_f64(n.total_tx_bytes as f64 / 1_048_576.0));
-                            }
-                            None => {
-                                row.push("-1".to_string());
-                                row.push("-1".to_string());
-                            }
+                        if let Some(n) = snap {
+                            row.push(fmt_f64(n.total_rx_bytes as f64 / 1_048_576.0));
+                            row.push(fmt_f64(n.total_tx_bytes as f64 / 1_048_576.0));
+                        } else {
+                            row.push("-1".to_string());
+                            row.push("-1".to_string());
                         }
                     }
                 }
                 // GPU modes expand to one column per discovered GPU.
                 SimpleDataCollectionMode::GPU_UTILIZATION => {
                     for snap in &gpu_snaps {
-                        row.push(snap.as_ref().and_then(|g| g.utilization_gpu).map_or("-1".to_string(), |v| v.to_string()));
+                        row.push(
+                            snap.as_ref()
+                                .and_then(|g| g.utilization_gpu)
+                                .map_or("-1".to_string(), |v| v.to_string()),
+                        );
                     }
                 }
                 SimpleDataCollectionMode::GPU_MEMORY_USED => {
                     for snap in &gpu_snaps {
-                        row.push(snap.as_ref().and_then(|g| g.memory_used_mb).map_or("-1".to_string(), |v| v.to_string()));
+                        row.push(
+                            snap.as_ref()
+                                .and_then(|g| g.memory_used_mb)
+                                .map_or("-1".to_string(), |v| v.to_string()),
+                        );
                     }
                 }
                 SimpleDataCollectionMode::GPU_TEMPERATURE => {
                     for snap in &gpu_snaps {
-                        row.push(snap.as_ref().and_then(|g| g.temperature).map_or("-1".to_string(), |v| v.to_string()));
+                        row.push(
+                            snap.as_ref()
+                                .and_then(|g| g.temperature)
+                                .map_or("-1".to_string(), |v| v.to_string()),
+                        );
                     }
                 }
                 // Disk modes expand to one column per tracked disk.
@@ -297,14 +355,18 @@ pub async fn run<F>(
             }
         }
 
-        if let Err(e) = writeln!(data_file, "{row_str}").context(format!("Failed to write to {}", settings.convert.data_path)) {
+        if let Err(e) =
+            writeln!(data_file, "{row_str}").context(format!("Failed to write to {}", settings.convert.data_path))
+        {
             error!("{e}");
             shutdown.store(true, Ordering::Relaxed);
             break;
         }
 
         if !settings.disable_instant_flushing
-            && let Err(e) = data_file.flush().context(format!("Failed to flush {}", settings.convert.data_path))
+            && let Err(e) = data_file
+                .flush()
+                .context(format!("Failed to flush {}", settings.convert.data_path))
         {
             error!("{e}");
             shutdown.store(true, Ordering::Relaxed);
@@ -370,7 +432,15 @@ pub fn write_csv_header(
     let net_meta: String = discovery
         .interfaces
         .iter()
-        .map(|i| format!(",NET_{}={},NET_LABEL_{}={}", i.iface_index, i.name(), i.iface_index, i.display_label()))
+        .map(|i| {
+            format!(
+                ",NET_{}={},NET_LABEL_{}={}",
+                i.iface_index,
+                i.name(),
+                i.iface_index,
+                i.display_label()
+            )
+        })
         .collect();
 
     // Disk metadata entries: DISK_0=/,DISK_1=/home,… plus the readable
@@ -421,8 +491,12 @@ pub fn write_csv_header(
     // GPU/network modes expand to one column per discovered GPU/interface.
     let mut columns: Vec<String> = vec![DataType::SECONDS_SINCE_START.column_name()];
 
-    let has_rx = settings.collection_mode.contains(&SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC);
-    let has_tx = settings.collection_mode.contains(&SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC);
+    let has_rx = settings
+        .collection_mode
+        .contains(&SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC);
+    let has_tx = settings
+        .collection_mode
+        .contains(&SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC);
     let mut network_rate_emitted = false;
 
     for mode in &settings.collection_mode {
@@ -430,7 +504,10 @@ pub fn write_csv_header(
             SimpleDataCollectionMode::NETWORK_RX_BYTES_PER_SEC | SimpleDataCollectionMode::NETWORK_TX_BYTES_PER_SEC => {
                 if !network_rate_emitted {
                     network_rate_emitted = true;
-                    let interfaces = discovery.interfaces.iter().map(|iface| (iface.iface_index, iface.name().to_string()));
+                    let interfaces = discovery
+                        .interfaces
+                        .iter()
+                        .map(|iface| (iface.iface_index, iface.name().to_string()));
                     for column in network_rate_columns(has_rx, has_tx, interfaces) {
                         columns.push(column.column_name());
                     }
@@ -438,8 +515,10 @@ pub fn write_csv_header(
             }
             SimpleDataCollectionMode::NETWORK_TOTAL => {
                 for iface in &discovery.interfaces {
-                    columns.push(DataType::NET_N_RX_TOTAL_MB((iface.iface_index, iface.name().to_string())).column_name());
-                    columns.push(DataType::NET_N_TX_TOTAL_MB((iface.iface_index, iface.name().to_string())).column_name());
+                    columns
+                        .push(DataType::NET_N_RX_TOTAL_MB((iface.iface_index, iface.name().to_string())).column_name());
+                    columns
+                        .push(DataType::NET_N_TX_TOTAL_MB((iface.iface_index, iface.name().to_string())).column_name());
                 }
             }
             SimpleDataCollectionMode::GPU_UTILIZATION => {
@@ -449,7 +528,8 @@ pub fn write_csv_header(
             }
             SimpleDataCollectionMode::GPU_MEMORY_USED => {
                 for gpu in &discovery.gpus {
-                    columns.push(DataType::GPU_N_VRAM_MB((gpu.gpu_index, gpu.display_name().to_string())).column_name());
+                    columns
+                        .push(DataType::GPU_N_VRAM_MB((gpu.gpu_index, gpu.display_name().to_string())).column_name());
                 }
             }
             SimpleDataCollectionMode::GPU_TEMPERATURE => {
@@ -459,27 +539,37 @@ pub fn write_csv_header(
             }
             SimpleDataCollectionMode::DISK_USED => {
                 for disk in disks {
-                    columns.push(DataType::DISK_N_USED_GB((disk.disk_index, disk.mount_point().to_string())).column_name());
+                    columns.push(
+                        DataType::DISK_N_USED_GB((disk.disk_index, disk.mount_point().to_string())).column_name(),
+                    );
                 }
             }
             SimpleDataCollectionMode::DISK_AVAILABLE => {
                 for disk in disks {
-                    columns.push(DataType::DISK_N_AVAIL_GB((disk.disk_index, disk.mount_point().to_string())).column_name());
+                    columns.push(
+                        DataType::DISK_N_AVAIL_GB((disk.disk_index, disk.mount_point().to_string())).column_name(),
+                    );
                 }
             }
             SimpleDataCollectionMode::DISK_BUSY => {
                 for disk in disks {
-                    columns.push(DataType::DISK_N_BUSY_PCT((disk.disk_index, disk.mount_point().to_string())).column_name());
+                    columns.push(
+                        DataType::DISK_N_BUSY_PCT((disk.disk_index, disk.mount_point().to_string())).column_name(),
+                    );
                 }
             }
             SimpleDataCollectionMode::DISK_READ => {
                 for disk in disks {
-                    columns.push(DataType::DISK_N_READ_MBPS((disk.disk_index, disk.mount_point().to_string())).column_name());
+                    columns.push(
+                        DataType::DISK_N_READ_MBPS((disk.disk_index, disk.mount_point().to_string())).column_name(),
+                    );
                 }
             }
             SimpleDataCollectionMode::DISK_WRITE => {
                 for disk in disks {
-                    columns.push(DataType::DISK_N_WRITE_MBPS((disk.disk_index, disk.mount_point().to_string())).column_name());
+                    columns.push(
+                        DataType::DISK_N_WRITE_MBPS((disk.disk_index, disk.mount_point().to_string())).column_name(),
+                    );
                 }
             }
             SimpleDataCollectionMode::PING_LATENCY => {
@@ -506,7 +596,9 @@ pub fn write_csv_header(
     write!(data_file, "{header}").context(format!("Failed to write header to {}", settings.convert.data_path))?;
 
     if !settings.disable_instant_flushing {
-        data_file.flush().context(format!("Failed to flush {}", settings.convert.data_path))?;
+        data_file
+            .flush()
+            .context(format!("Failed to flush {}", settings.convert.data_path))?;
     }
 
     Ok(header)
@@ -515,7 +607,11 @@ pub fn write_csv_header(
 /// Flush the current data file, rename it with a UTC datetime stamp, clean up
 /// old rotated files (keep at most `MAX_ROTATED_FILES`), open a fresh file at
 /// the original path, write the CSV header, and return the new `BufWriter`.
-fn rotate_data_file(data_file: &mut BufWriter<File>, data_path: &str, csv_header: &str) -> Result<BufWriter<File>, Error> {
+fn rotate_data_file(
+    data_file: &mut BufWriter<File>,
+    data_path: &str,
+    csv_header: &str,
+) -> Result<BufWriter<File>, Error> {
     const MAX_ROTATED_FILES: usize = 10;
 
     data_file.flush().context("Failed to flush data file before rotation")?;
@@ -529,7 +625,9 @@ fn rotate_data_file(data_file: &mut BufWriter<File>, data_path: &str, csv_header
 
     let mut writer = open_data_file_at(data_path)?;
     write!(writer, "{csv_header}").context(format!("Failed to write header to new file {data_path}"))?;
-    writer.flush().context(format!("Failed to flush new file {data_path}"))?;
+    writer
+        .flush()
+        .context(format!("Failed to flush new file {data_path}"))?;
 
     Ok(writer)
 }
@@ -543,7 +641,10 @@ fn cleanup_rotated_files(data_path: &str, max_count: usize) {
         Some(s) => s.to_string_lossy().into_owned(),
         None => return,
     };
-    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
 
     let mut rotated: Vec<_> = fs::read_dir(dir)
         .into_iter()
@@ -551,7 +652,11 @@ fn cleanup_rotated_files(data_path: &str, max_count: usize) {
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
-            if is_rotated_filename(&name, &base, &ext) { Some(e.path()) } else { None }
+            if is_rotated_filename(&name, &base, &ext) {
+                Some(e.path())
+            } else {
+                None
+            }
         })
         .collect();
 
@@ -602,12 +707,17 @@ pub fn backup_old_file(settings: &CollectSettings) -> Result<(), Error> {
 
     for i in (0..names.len() - 1).rev() {
         if Path::new(&names[i]).exists() {
-            fs::rename(&names[i], &names[i + 1]).context(format!("Failed to rename {} → {}", names[i], names[i + 1]))?;
+            fs::rename(&names[i], &names[i + 1]).context(format!(
+                "Failed to rename {} → {}",
+                names[i],
+                names[i + 1]
+            ))?;
         }
     }
 
     if Path::new(&settings.convert.data_path).exists() {
-        fs::rename(&settings.convert.data_path, &names[0]).context(format!("Failed to rename data file to {}", names[0]))?;
+        fs::rename(&settings.convert.data_path, &names[0])
+            .context(format!("Failed to rename data file to {}", names[0]))?;
     }
 
     info!("Backup files rotated successfully");

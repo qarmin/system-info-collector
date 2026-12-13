@@ -1,5 +1,7 @@
-use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::{
+    process::{Child, Command, Stdio},
+    sync::Mutex,
+};
 
 use system_info_report::benchmark::{RunHooks, Variant};
 
@@ -43,8 +45,13 @@ impl RunHooks for Services {
                 .stderr(Stdio::null());
             #[cfg(unix)]
             std::os::unix::process::CommandExt::process_group(&mut builder, 0);
-            let child = builder.spawn().map_err(|e| format!("cannot start service {command:?}: {e}"))?;
-            self.running.lock().map_err(|_| "service list poisoned".to_string())?.push(child);
+            let child = builder
+                .spawn()
+                .map_err(|e| format!("cannot start service {command:?}: {e}"))?;
+            self.running
+                .lock()
+                .map_err(|_| "service list poisoned".to_string())?
+                .push(child);
             if let Some(settle) = spec.settle {
                 std::thread::sleep(settle.0);
             }

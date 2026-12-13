@@ -1,10 +1,9 @@
 //! Filesystem space and block-device I/O.
 //!
-//! I/O counters come from `/proc/diskstats` on Linux, the source `iostat` reads, and from IOKit's
+//! I/O counters come from `/proc/diskstats` on Linux, the source `iostat` reads, and from `IOKit`'s
 //! block storage driver statistics on macOS, which have no busy time; elsewhere they are `None`.
 
-use std::collections::HashMap;
-use std::time::Instant;
+use std::{collections::HashMap, time::Instant};
 
 const SECTOR_BYTES: u64 = 512;
 
@@ -36,7 +35,13 @@ pub const VIRTUAL_FS_TYPES: &[&str] = &[
 /// Boot, EFI and recovery partitions are tiny, never change and are not what anyone watches
 /// disk usage for.  Lowercase, matched case-insensitively - recovery volumes are spelled
 /// `Recovery` on macOS and Windows.
-pub const AUTO_SKIPPED_MOUNTS: &[&str] = &["/boot", "/efi", "/recovery", "/volumes/recovery", "/system/volumes/recovery"];
+pub const AUTO_SKIPPED_MOUNTS: &[&str] = &[
+    "/boot",
+    "/efi",
+    "/recovery",
+    "/volumes/recovery",
+    "/system/volumes/recovery",
+];
 
 /// A mounted, non-virtual filesystem.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,7 +97,10 @@ pub fn auto_skipped_by(mount_point: &str) -> Option<&'static str> {
     if normalized.chars().nth(1) == Some(':') {
         normalized.drain(..2);
     }
-    AUTO_SKIPPED_MOUNTS.iter().copied().find(|pattern| mount_matches(&normalized, pattern))
+    AUTO_SKIPPED_MOUNTS
+        .iter()
+        .copied()
+        .find(|pattern| mount_matches(&normalized, pattern))
 }
 
 /// One entry per device, keeping its shortest mount point - bind mounts and btrfs subvolumes
@@ -125,8 +133,14 @@ pub enum DiskQuery {
 /// Why a filesystem was left out, or a request that matched nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DiskNote {
-    Skipped { mount_point: String, device: String, because: String },
-    NotFound { requested: String },
+    Skipped {
+        mount_point: String,
+        device: String,
+        because: String,
+    },
+    NotFound {
+        requested: String,
+    },
 }
 
 /// A filesystem chosen for tracking.
@@ -171,7 +185,9 @@ pub fn select(filesystems: &[Filesystem], query: &DiskQuery) -> (Vec<TrackedDisk
         DiskQuery::Requested(requested) => requested
             .iter()
             .filter_map(|req| {
-                let found = filesystems.iter().find(|fs| &fs.mount_point == req || &fs.device == req);
+                let found = filesystems
+                    .iter()
+                    .find(|fs| &fs.mount_point == req || &fs.device == req);
                 if found.is_none() {
                     notes.push(DiskNote::NotFound { requested: req.clone() });
                 }
@@ -217,10 +233,9 @@ impl DiskIoRates {
             return None;
         }
         // io_ticks can drift a millisecond or two past the window - clamped, not reported above 100%.
-        let busy_percent = earlier
-            .busy_ms
-            .zip(later.busy_ms)
-            .map(|(before, now)| (now.saturating_sub(before) as f64 / (elapsed_secs * 1000.0) * 100.0).clamp(0.0, 100.0));
+        let busy_percent = earlier.busy_ms.zip(later.busy_ms).map(|(before, now)| {
+            (now.saturating_sub(before) as f64 / (elapsed_secs * 1000.0) * 100.0).clamp(0.0, 100.0)
+        });
         Some(Self {
             busy_percent,
             read_bytes_per_sec: later.read_bytes.saturating_sub(earlier.read_bytes) as f64 / elapsed_secs,
@@ -238,7 +253,9 @@ pub fn read_counters() -> HashMap<String, DiskCounters> {
         parse_counters_into(&content, &mut counters);
     }
     #[cfg(target_os = "macos")]
-    if let Ok(disks) = sysinfo::Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing().with_io_usage()) {
+    if let Ok(disks) =
+        sysinfo::Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing().with_io_usage())
+    {
         macos_counters_into(&disks, &mut counters);
     }
     counters
@@ -251,11 +268,13 @@ fn macos_counters_into(disks: &sysinfo::Disks, counters: &mut HashMap<String, Di
     counters.clear();
     for disk in disks {
         let usage = disk.usage();
-        counters.entry(disk.name().to_string_lossy().into_owned()).or_insert(DiskCounters {
-            read_bytes: usage.total_read_bytes,
-            written_bytes: usage.total_written_bytes,
-            busy_ms: None,
-        });
+        counters
+            .entry(disk.name().to_string_lossy().into_owned())
+            .or_insert(DiskCounters {
+                read_bytes: usage.total_read_bytes,
+                written_bytes: usage.total_written_bytes,
+                busy_ms: None,
+            });
     }
 }
 
@@ -292,7 +311,9 @@ pub fn parse_counters_into(content: &str, counters: &mut HashMap<String, DiskCou
 /// as `/dev/root` - a name the kernel invents that exists neither in `/dev` nor in diskstats.
 pub fn stat_name(device_path: &str, mount_point: &str, counters: &HashMap<String, DiskCounters>) -> Option<String> {
     let canonical = std::fs::canonicalize(device_path).ok();
-    let path = canonical.as_deref().unwrap_or_else(|| std::path::Path::new(device_path));
+    let path = canonical
+        .as_deref()
+        .unwrap_or_else(|| std::path::Path::new(device_path));
     let by_path = path.file_name().map(|name| name.to_string_lossy().into_owned());
     by_path
         .into_iter()
@@ -353,7 +374,7 @@ pub fn device_model(_device: &str) -> Option<String> {
 
 /// Why a device's traffic is already counted under another name, or `None` when it should be
 /// counted.  `/proc/diskstats` lists several views of the same hardware: partitions next to
-/// their disk, device-mapper and RAID targets next to their members, and NVMe multipath aliases.
+/// their disk, device-mapper and RAID targets next to their members, and `NVMe` multipath aliases.
 pub fn duplicate_reason(name: &str, all: &HashMap<String, DiskCounters>) -> Option<String> {
     for (prefix, why) in [
         ("loop", "loopback device"),
@@ -376,7 +397,9 @@ pub fn duplicate_reason(name: &str, all: &HashMap<String, DiskCounters>) -> Opti
         if parent == name {
             continue;
         }
-        let Some(suffix) = name.strip_prefix(parent.as_str()) else { continue };
+        let Some(suffix) = name.strip_prefix(parent.as_str()) else {
+            continue;
+        };
         let digits = suffix.strip_prefix('p').unwrap_or(suffix);
         if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
             return Some(format!("partition of {parent}"));
@@ -519,7 +542,11 @@ impl DiskSampler {
         } else {
             vec![None; self.disks.len()]
         };
-        DiskSample { taken_at, space, counters }
+        DiskSample {
+            taken_at,
+            space,
+            counters,
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -598,11 +625,15 @@ mod tests {
             busy_ms: Some(1100),
             ..earlier
         };
-        let clamped = DiskIoRates::between(earlier, over, 1.0).expect("positive window").busy_percent;
+        let clamped = DiskIoRates::between(earlier, over, 1.0)
+            .expect("positive window")
+            .busy_percent;
         assert!((clamped.expect("both have busy time") - 100.0).abs() < 1e-9);
         let without_busy = DiskCounters { busy_ms: None, ..later };
         assert_eq!(
-            DiskIoRates::between(earlier, without_busy, 2.0).expect("positive window").busy_percent,
+            DiskIoRates::between(earlier, without_busy, 2.0)
+                .expect("positive window")
+                .busy_percent,
             None
         );
     }
@@ -627,7 +658,10 @@ mod tests {
     #[test]
     fn keeps_the_shortest_mount_per_device() {
         let all = [fs("/home", "/dev/sda1"), fs("/", "/dev/sda1"), fs("/data", "/dev/sdb1")];
-        let unique: Vec<&str> = unique_devices(&all).into_iter().map(|f| f.mount_point.as_str()).collect();
+        let unique: Vec<&str> = unique_devices(&all)
+            .into_iter()
+            .map(|f| f.mount_point.as_str())
+            .collect();
         assert_eq!(unique, vec!["/", "/data"]);
     }
 
@@ -646,14 +680,24 @@ mod tests {
 
     #[test]
     fn honours_exclusions_in_all() {
-        let all = [fs("/", "/dev/sda1"), fs("/mnt/backup/old", "/dev/sdc1"), fs("/data", "/dev/sdb1")];
+        let all = [
+            fs("/", "/dev/sda1"),
+            fs("/mnt/backup/old", "/dev/sdc1"),
+            fs("/data", "/dev/sdb1"),
+        ];
         let (tracked, notes) = select(
             &all,
             &DiskQuery::All {
                 excluded: vec!["/mnt/backup".to_string(), "/dev/sdb1".to_string()],
             },
         );
-        assert_eq!(tracked.iter().map(|t| t.filesystem.mount_point.as_str()).collect::<Vec<_>>(), vec!["/"]);
+        assert_eq!(
+            tracked
+                .iter()
+                .map(|t| t.filesystem.mount_point.as_str())
+                .collect::<Vec<_>>(),
+            vec!["/"]
+        );
         assert_eq!(notes.len(), 2);
     }
 
@@ -690,7 +734,10 @@ mod tests {
             "nvme0c0n1",
             "nvme1c1n1",
         ] {
-            assert!(duplicate_reason(duplicate, &all).is_some(), "{duplicate} is already counted elsewhere");
+            assert!(
+                duplicate_reason(duplicate, &all).is_some(),
+                "{duplicate} is already counted elsewhere"
+            );
         }
     }
 

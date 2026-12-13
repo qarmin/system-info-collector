@@ -5,8 +5,10 @@ use std::io::Write;
 
 use system_info_probe::recording::Recording;
 
-use crate::series::{Series, SeriesOptions, series, times};
-use crate::table::compact_number;
+use crate::{
+    series::{Series, SeriesOptions, series, times},
+    table::compact_number,
+};
 
 /// One row per tick, one column per series: `t` (seconds from the start), then e.g.
 /// `cpu.pct,mem_used.mib,app.pct,...`.  The smallest layout, and what spreadsheets expect.

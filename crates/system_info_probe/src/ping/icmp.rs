@@ -5,10 +5,12 @@
 //! receives every ICMP packet on the machine, so replies are matched on sequence number plus a
 //! token in the payload rather than on the identifier.
 
-use std::collections::HashMap;
-use std::mem::MaybeUninit;
-use std::net::{IpAddr, SocketAddr};
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    mem::MaybeUninit,
+    net::{IpAddr, SocketAddr},
+    time::{Duration, Instant},
+};
 
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 
@@ -44,7 +46,7 @@ pub fn destination(address: IpAddr) -> SockAddr {
     SockAddr::from(SocketAddr::new(address, 0))
 }
 
-/// The ICMPv6 checksum covers a pseudo-header only the kernel knows, so it fills it in; ICMPv4
+/// The `ICMPv6` checksum covers a pseudo-header only the kernel knows, so it fills it in; `ICMPv4`
 /// carries its own.
 pub fn encode_request(family: Family, sequence: u16, token: u64) -> [u8; PACKET_LEN] {
     let mut packet = [0u8; PACKET_LEN];
@@ -206,9 +208,16 @@ mod tests {
         let first = echoes.send(0, start);
         let second = echoes.send(1, start);
         let later = start + Duration::from_millis(5);
-        assert_eq!(echoes.receive(second, echoes.token(), later), Some((1, Duration::from_millis(5))));
+        assert_eq!(
+            echoes.receive(second, echoes.token(), later),
+            Some((1, Duration::from_millis(5)))
+        );
         assert_eq!(echoes.receive(second, echoes.token(), later), None, "duplicate");
-        assert_eq!(echoes.receive(first, echoes.token() ^ 1, later), None, "someone else's echo");
+        assert_eq!(
+            echoes.receive(first, echoes.token() ^ 1, later),
+            None,
+            "someone else's echo"
+        );
         assert!(!echoes.is_empty());
     }
 }

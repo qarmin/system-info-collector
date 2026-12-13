@@ -3,16 +3,21 @@
 //! Colors are the validated eight-slot categorical palette in fixed order, with its own dark
 //! steps; text never takes a series color, identity comes from the legend swatch beside it.
 
-use std::collections::BTreeMap;
-use std::fmt::Write as _;
+use std::{collections::BTreeMap, fmt::Write as _};
 
 use system_info_probe::recording::Recording;
 
-use crate::series::{Series, SeriesKind, SeriesOptions, Unit, series, times};
-use crate::table::{compact_number, shorten};
+use crate::{
+    series::{Series, SeriesKind, SeriesOptions, Unit, series, times},
+    table::{compact_number, shorten},
+};
 
-const LIGHT: [&str; 8] = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
-const DARK: [&str; 8] = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"];
+const LIGHT: [&str; 8] = [
+    "#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948",
+];
+const DARK: [&str; 8] = [
+    "#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767",
+];
 /// surface, primary ink, secondary ink, muted, gridline, baseline
 const LIGHT_CHROME: [&str; 6] = ["#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"];
 const DARK_CHROME: [&str; 6] = ["#1a1a19", "#f0efec", "#c3c2b7", "#898781", "#2c2c2a", "#383835"];
@@ -138,7 +143,12 @@ fn fold_to_other(series: Vec<Series>, choice: Option<&[String]>) -> Vec<Line> {
 impl Chart {
     /// Gigabytes of memory read better as GiB than as thousands of MiB.
     fn rescale(&mut self) {
-        let max = self.lines.iter().flat_map(|l| l.values.iter().flatten()).copied().fold(0.0f64, f64::max);
+        let max = self
+            .lines
+            .iter()
+            .flat_map(|l| l.values.iter().flatten())
+            .copied()
+            .fold(0.0f64, f64::max);
         if self.unit == Unit::Mib && max >= 4096.0 {
             self.unit = Unit::Gib;
             for value in self.lines.iter_mut().flat_map(|l| l.values.iter_mut().flatten()) {
@@ -173,8 +183,14 @@ fn nice_step(span: f64, target: f64) -> f64 {
 }
 
 fn time_step(span: f64) -> f64 {
-    const STEPS: [f64; 14] = [1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0];
-    STEPS.iter().copied().find(|step| span / step <= 7.0).unwrap_or(14_400.0)
+    const STEPS: [f64; 14] = [
+        1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0,
+    ];
+    STEPS
+        .iter()
+        .copied()
+        .find(|step| span / step <= 7.0)
+        .unwrap_or(14_400.0)
 }
 
 fn time_label(seconds: f64, span: f64) -> String {
@@ -214,7 +230,9 @@ const FONT: &str = "system-ui,-apple-system,'Segoe UI',Roboto,'DejaVu Sans',Aria
 /// falls back to the light colors.
 fn colors(palette: &[&str; 8], chrome: &[&str; 6]) -> String {
     let [surface, ink, ink2, muted, grid, base] = chrome;
-    let mut css = format!(".bg{{fill:{surface}}}.t{{fill:{ink}}}.l{{fill:{ink2}}}.a{{fill:{muted}}}.g{{stroke:{grid}}}.b{{stroke:{base}}}");
+    let mut css = format!(
+        ".bg{{fill:{surface}}}.t{{fill:{ink}}}.l{{fill:{ink2}}}.a{{fill:{muted}}}.g{{stroke:{grid}}}.b{{stroke:{base}}}"
+    );
     for (slot, color) in palette.iter().enumerate() {
         let _ = write!(css, ".c{}{{stroke:{color}}}", slot + 1);
     }
@@ -231,7 +249,11 @@ fn style(theme: Theme) -> String {
         Theme::Dark => css.push_str(&colors(&DARK, &DARK_CHROME)),
         Theme::Auto => {
             css.push_str(&colors(&LIGHT, &LIGHT_CHROME));
-            let _ = write!(css, "@media (prefers-color-scheme:dark){{{}}}", colors(&DARK, &DARK_CHROME));
+            let _ = write!(
+                css,
+                "@media (prefers-color-scheme:dark){{{}}}",
+                colors(&DARK, &DARK_CHROME)
+            );
         }
     }
     css
@@ -259,7 +281,10 @@ impl Chart {
 
     /// Height the chart takes at `options`.
     pub fn height(&self, options: &SvgOptions) -> f64 {
-        28.0 + self.legend_rows(f64::from(options.width)).len() as f64 * LEGEND_ROW + 8.0 + f64::from(options.plot_height) + 26.0
+        28.0 + self.legend_rows(f64::from(options.width)).len() as f64 * LEGEND_ROW
+            + 8.0
+            + f64::from(options.plot_height)
+            + 26.0
     }
 
     /// The chart as a group placed at `top`, for stacking several in one document.
@@ -271,14 +296,25 @@ impl Chart {
         let plot_bottom = plot_top + plot_height;
         let direct_labels = (2..=DIRECT_LABEL_MAX_LINES).contains(&self.lines.len());
         let label_room = if direct_labels {
-            self.lines.iter().map(|l| shorten(&l.label, 14).chars().count()).max().unwrap_or(0) as f64 * CHAR_WIDTH + 12.0
+            self.lines
+                .iter()
+                .map(|l| shorten(&l.label, 14).chars().count())
+                .max()
+                .unwrap_or(0) as f64
+                * CHAR_WIDTH
+                + 12.0
         } else {
             0.0
         };
         let plot_right = width - RIGHT_PAD - label_room;
         let plot_width = plot_right - LEFT;
 
-        let max_value = self.lines.iter().flat_map(|l| l.values.iter().flatten()).copied().fold(0.0f64, f64::max);
+        let max_value = self
+            .lines
+            .iter()
+            .flat_map(|l| l.values.iter().flatten())
+            .copied()
+            .fold(0.0f64, f64::max);
         let y_step = nice_step(if max_value > 0.0 { max_value } else { 1.0 }, 4.0);
         let y_max = (max_value / y_step).ceil().max(1.0) * y_step;
         let span = self.times.last().copied().unwrap_or(0.0).max(1e-9);
@@ -308,6 +344,10 @@ impl Chart {
         }
 
         let mut tick = 0.0;
+        #[expect(
+            clippy::while_float,
+            reason = "tick positions of a chart axis, bounded by the data range"
+        )]
         while tick <= y_max + y_step / 2.0 {
             let y = y_of(tick);
             let class = if tick == 0.0 { "b" } else { "g" };
@@ -322,6 +362,10 @@ impl Chart {
         }
         let x_step = time_step(span);
         let mut t = 0.0;
+        #[expect(
+            clippy::while_float,
+            reason = "tick positions of a chart axis, bounded by the data span"
+        )]
         while t <= span + 1e-9 {
             let _ = write!(
                 out,
@@ -396,7 +440,13 @@ pub fn document(charts: &[Chart], options: &SvgOptions) -> String {
 /// Path data with a break wherever a value is missing.  Longer series than the plot has pixels
 /// keep only the lowest and highest value per pixel column, so peaks survive and the file stays
 /// proportional to the chart width rather than to the recording length.
-fn path(times: &[f64], values: &[Option<f64>], plot_width: f64, x_of: &dyn Fn(f64) -> f64, y_of: &dyn Fn(f64) -> f64) -> String {
+fn path(
+    times: &[f64],
+    values: &[Option<f64>],
+    plot_width: f64,
+    x_of: &dyn Fn(f64) -> f64,
+    y_of: &dyn Fn(f64) -> f64,
+) -> String {
     let columns = plot_width.max(1.0) as usize;
     let mut points: Vec<Option<(f64, f64)>> = Vec::with_capacity(values.len().min(columns * 2));
     if values.len() > columns * 2 {
@@ -418,19 +468,16 @@ fn path(times: &[f64], values: &[Option<f64>], plot_width: f64, x_of: &dyn Fn(f6
                 flush(&mut low, &mut high, &mut points);
                 bucket = Some(column);
             }
-            match value {
-                Some(v) => {
-                    if low.is_none_or(|(_, l)| *v < l) {
-                        low = Some((*t, *v));
-                    }
-                    if high.is_none_or(|(_, h)| *v > h) {
-                        high = Some((*t, *v));
-                    }
+            if let Some(v) = value {
+                if low.is_none_or(|(_, l)| *v < l) {
+                    low = Some((*t, *v));
                 }
-                None => {
-                    flush(&mut low, &mut high, &mut points);
-                    points.push(None);
+                if high.is_none_or(|(_, h)| *v > h) {
+                    high = Some((*t, *v));
                 }
+            } else {
+                flush(&mut low, &mut high, &mut points);
+                points.push(None);
             }
         }
         flush(&mut low, &mut high, &mut points);
@@ -483,7 +530,11 @@ mod tests {
         let mut values: Vec<Option<f64>> = vec![Some(1.0); 10_000];
         values[5_000] = Some(99.0);
         let d = path(&times, &values, 100.0, &|t| t / 100.0, &|v| v);
-        assert!(d.matches(['M', 'L']).count() <= 200, "{} points", d.matches(['M', 'L']).count());
+        assert!(
+            d.matches(['M', 'L']).count() <= 200,
+            "{} points",
+            d.matches(['M', 'L']).count()
+        );
         assert!(d.contains(" 99.0"), "the spike survives");
     }
 

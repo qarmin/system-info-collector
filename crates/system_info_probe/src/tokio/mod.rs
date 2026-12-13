@@ -14,8 +14,10 @@ pub use measure::{measure_command, measure_pid};
 pub use ping::{AsyncPinger, resolve};
 pub use recorder::{AsyncRecorder, AsyncRecorderHandle};
 
-use crate::error::{ProbeError, ProbeResult};
-use crate::snapshot::{Sampler, SamplerConfig, Snapshot};
+use crate::{
+    error::{ProbeError, ProbeResult},
+    snapshot::{Sampler, SamplerConfig, Snapshot},
+};
 
 /// A [`Sampler`] whose blocking reads run on tokio's blocking pool.
 pub struct AsyncSampler {

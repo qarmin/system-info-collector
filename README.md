@@ -418,3 +418,10 @@ MIT License
 Copyright (c) 2023-2026 Rafał Mikrut and contributors
 
 > **Note:** this project was developed with AI assistance (Claude Code).
+
+## Documentation
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- [`docs/DECISIONS.md`](docs/DECISIONS.md)
+- [`docs/EXTERNAL_DEPS.md`](docs/EXTERNAL_DEPS.md)
+- [`docs/TODO.md`](docs/TODO.md)

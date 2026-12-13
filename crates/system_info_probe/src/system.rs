@@ -149,7 +149,10 @@ impl MachineInfo {
                 _ => sysinfo::System::long_os_version().ok(),
             },
             kernel_version: sysinfo::System::kernel_version().ok(),
-            cpu_model: cpus.first().map(|c| c.brand().trim().to_string()).filter(|b| !b.is_empty()),
+            cpu_model: cpus
+                .first()
+                .map(|c| c.brand().trim().to_string())
+                .filter(|b| !b.is_empty()),
             logical_cores: cpus.len().max(1),
             physical_cores: sysinfo::System::physical_core_count().ok(),
             total_memory_bytes: sys.as_ref().map_or(0, sysinfo::System::total_memory),

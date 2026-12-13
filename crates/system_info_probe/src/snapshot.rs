@@ -2,12 +2,14 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(feature = "disk")]
 use crate::disk::{DiskMetrics, DiskSample, DiskSampler, TrackedDisk};
-use crate::error::ProbeResult;
-use crate::gpu::{Gpu, GpuSample, GpuSampler};
 #[cfg(feature = "network")]
 use crate::network::{Interface, NetworkSample, NetworkSampler};
-use crate::process::{ProcessSampler, ProcessSamplerConfig, ProcessSnapshot};
-use crate::system::{SystemSample, SystemSampler};
+use crate::{
+    error::ProbeResult,
+    gpu::{Gpu, GpuSample, GpuSampler},
+    process::{ProcessSampler, ProcessSamplerConfig, ProcessSnapshot},
+    system::{SystemSample, SystemSampler},
+};
 
 /// Which sources a [`Sampler`] reads.  Everything is off by default.
 #[derive(Clone, Debug, Default)]
@@ -100,7 +102,9 @@ impl Sampler {
 
     pub fn sample(&mut self) -> ProbeResult<Snapshot> {
         let taken_at = Instant::now();
-        let unix_time = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+        let unix_time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64());
         Ok(Snapshot {
             taken_at,
             unix_time,

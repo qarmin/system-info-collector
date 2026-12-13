@@ -1,12 +1,13 @@
 #![expect(clippy::print_stdout, reason = "prints a report for a person")]
 
-use std::thread::sleep;
-use std::time::Duration;
+use std::{thread::sleep, time::Duration};
 
-use system_info_probe::disk::{DiskMetrics, DiskQuery, DiskSampler};
-use system_info_probe::gpu::{GpuDiscovery, GpuSampler};
-use system_info_probe::network::{InterfaceQuery, NetworkSampler};
-use system_info_probe::system::{MachineInfo, SystemSampler};
+use system_info_probe::{
+    disk::{DiskMetrics, DiskQuery, DiskSampler},
+    gpu::{GpuDiscovery, GpuSampler},
+    network::{InterfaceQuery, NetworkSampler},
+    system::{MachineInfo, SystemSampler},
+};
 
 const MIB: f64 = 1_048_576.0;
 const GIB: f64 = 1_073_741_824.0;
@@ -61,7 +62,8 @@ fn main() {
             Some(r) => println!(
                 "{:<30} busy {:>6}  read {:>7.2} MB/s  write {:>7.2} MB/s",
                 disk.filesystem.mount_point,
-                r.busy_percent.map_or_else(|| "-".to_string(), |busy| format!("{busy:.1}%")),
+                r.busy_percent
+                    .map_or_else(|| "-".to_string(), |busy| format!("{busy:.1}%")),
                 r.read_bytes_per_sec / MIB,
                 r.write_bytes_per_sec / MIB
             ),

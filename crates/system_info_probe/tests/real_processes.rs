@@ -1,8 +1,10 @@
 //! Measurements of real process trees, checked against the kernel's own totals from `wait4`.
 #![cfg(target_os = "linux")]
 
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::{
+    process::{Command, Stdio},
+    time::Duration,
+};
 
 use system_info_probe::measure::{Ending, MeasureOptions, Measurement, RunLength, TARGET_GROUP};
 
@@ -15,7 +17,11 @@ const WORKLOAD: &str = "\
 
 fn workload() -> Command {
     let mut command = Command::new("sh");
-    command.arg("-c").arg(WORKLOAD).stdout(Stdio::null()).stderr(Stdio::null());
+    command
+        .arg("-c")
+        .arg(WORKLOAD)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     command
 }
 
@@ -32,14 +38,22 @@ fn options() -> MeasureOptions {
 fn check(measurement: &Measurement) {
     assert_eq!(measurement.ending, Ending::Exited);
     let group = measurement.recording.group_index(TARGET_GROUP).expect("target group");
-    let measured: Duration = measurement.recording.ticks.iter().map(|t| t.groups[group].total_cpu_time()).sum();
+    let measured: Duration = measurement
+        .recording
+        .ticks
+        .iter()
+        .map(|t| t.groups[group].total_cpu_time())
+        .sum();
     let kernel = measurement.exit.and_then(|e| e.cpu_time).expect("wait4 totals");
 
     // What the root did after its last sample is credited from its wait4 totals, so the sum
     // matches the kernel; an overcount anywhere would push it above, as the credit never goes
     // negative.  The credit lands on the last tick and must stay a small share, or the sampled
     // part undercounted.
-    assert!(kernel >= Duration::from_millis(1500), "workload too light to judge: {kernel:?}");
+    assert!(
+        kernel >= Duration::from_millis(1500),
+        "workload too light to judge: {kernel:?}"
+    );
     let difference = measured.abs_diff(kernel).as_secs_f64() / kernel.as_secs_f64();
     assert!(difference < 0.01, "measured {measured:?} vs kernel {kernel:?}");
     let last_tick_reaped = measurement.recording.ticks.last().expect("ticks").groups[group].reaped_cpu_time;
@@ -48,10 +62,21 @@ fn check(measurement: &Measurement) {
         "tail credit {last_tick_reaped:?} of {kernel:?}"
     );
 
-    let reaped: Duration = measurement.recording.ticks.iter().map(|t| t.groups[group].reaped_cpu_time).sum();
-    assert!(reaped > Duration::ZERO, "the short-lived children must surface as reaped CPU");
+    let reaped: Duration = measurement
+        .recording
+        .ticks
+        .iter()
+        .map(|t| t.groups[group].reaped_cpu_time)
+        .sum();
+    assert!(
+        reaped > Duration::ZERO,
+        "the short-lived children must surface as reaped CPU"
+    );
     let seen = measurement.recording.processes.len();
-    assert!(seen >= 5, "sh, both timeouts and both loops are in the tree, saw {seen}");
+    assert!(
+        seen >= 5,
+        "sh, both timeouts and both loops are in the tree, saw {seen}"
+    );
 }
 
 #[test]
@@ -92,6 +117,9 @@ fn a_fixed_run_kills_the_whole_tree() {
     std::thread::sleep(Duration::from_millis(100));
     for pid in sleeps {
         let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-        assert!(state.is_empty() || state.contains(") Z "), "sleep {pid} survived the measurement");
+        assert!(
+            state.is_empty() || state.contains(") Z "),
+            "sleep {pid} survived the measurement"
+        );
     }
 }

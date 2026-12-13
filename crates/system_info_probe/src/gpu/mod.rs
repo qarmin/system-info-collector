@@ -11,8 +11,7 @@ mod nvidia;
 #[cfg(all(target_os = "linux", feature = "gpu-vivante"))]
 pub mod vivante;
 
-use std::path::PathBuf;
-use std::time::Instant;
+use std::{path::PathBuf, time::Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -31,7 +30,7 @@ pub enum GpuKind {
     Vivante {
         register_base: u64,
     },
-    /// Position in sysinfo's list of IOAccelerators.
+    /// Position in sysinfo's list of `IOAccelerators`.
     Apple {
         index: usize,
     },
@@ -73,7 +72,7 @@ pub struct GpuReading {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GpuDiscovery {
     /// Reading the Vivante idle register through `/dev/mem` while `galcore` has the GPU
-    /// power-gated hangs the whole SoC, so it stays off unless the board is known to be safe.
+    /// power-gated hangs the whole `SoC`, so it stays off unless the board is known to be safe.
     pub allow_vivante_register_reads: bool,
 }
 
@@ -83,7 +82,10 @@ pub fn discover(options: GpuDiscovery) -> Vec<Gpu> {
     #[cfg_attr(
         not(any(
             feature = "gpu-nvidia",
-            all(target_os = "linux", any(feature = "gpu-amd", feature = "gpu-intel", feature = "gpu-vivante")),
+            all(
+                target_os = "linux",
+                any(feature = "gpu-amd", feature = "gpu-intel", feature = "gpu-vivante")
+            ),
             all(target_os = "macos", feature = "gpu-apple")
         )),
         expect(unused_mut)
@@ -105,7 +107,9 @@ pub fn discover(options: GpuDiscovery) -> Vec<Gpu> {
 
 #[cfg(all(target_os = "linux", any(feature = "gpu-amd", feature = "gpu-intel")))]
 fn discover_drm(gpus: &mut Vec<Gpu>) {
-    let Ok(entries) = std::fs::read_dir("/sys/class/drm") else { return };
+    let Ok(entries) = std::fs::read_dir("/sys/class/drm") else {
+        return;
+    };
     // Only "cardN" - not "cardN-HDMI-A-1" connectors or "renderDN".
     let mut cards: Vec<PathBuf> = entries
         .flatten()
@@ -240,7 +244,9 @@ impl Reader {
             GpuKind::Intel { device_path } => Self::Intel(intel::IntelReader::new(device_path)),
             #[cfg(all(target_os = "linux", feature = "gpu-vivante"))]
             GpuKind::Vivante { register_base } => vivante::VivanteReader::start(*register_base)
-                .inspect_err(|e| log::warn!("Vivante idle register at {register_base:#x} unavailable ({e}), utilization disabled"))
+                .inspect_err(|e| {
+                    log::warn!("Vivante idle register at {register_base:#x} unavailable ({e}), utilization disabled")
+                })
                 .map_or(Self::Unavailable, Self::Vivante),
             #[cfg(all(target_os = "macos", feature = "gpu-apple"))]
             GpuKind::Apple { index } => Self::Apple(apple::AppleReader::new(*index)),

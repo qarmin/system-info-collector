@@ -4,10 +4,12 @@
 use std::time::Duration;
 
 use system_info_probe::measure::{MeasureOptions, RunLength};
-use system_info_report::benchmark::{Benchmark, FnMetric, LogCapture, Variant};
-use system_info_report::series::SeriesOptions;
-use system_info_report::svg::{SvgOptions, charts, document};
-use system_info_report::{Summary, TableFormat};
+use system_info_report::{
+    Summary, TableFormat,
+    benchmark::{Benchmark, FnMetric, LogCapture, Variant},
+    series::SeriesOptions,
+    svg::{SvgOptions, charts, document},
+};
 
 fn busy(workers: usize) -> Variant {
     let loops = vec!["timeout 1.5 sh -c 'while :; do :; done' &"; workers].join(" ");
@@ -27,14 +29,16 @@ fn options() -> MeasureOptions {
 }
 
 fn passes(log: &str) -> Option<f64> {
-    log.lines()
-        .rev()
-        .find_map(|line| line.split_whitespace().find_map(|w| w.strip_prefix("passes=")?.parse().ok()))
+    log.lines().rev().find_map(|line| {
+        line.split_whitespace()
+            .find_map(|w| w.strip_prefix("passes=")?.parse().ok())
+    })
 }
 
 #[test]
 fn benchmark_compares_variants_and_reads_metrics_from_logs() {
-    let mut benchmark = Benchmark::new(vec![busy(1), busy(2)], 2, options()).metric(FnMetric::new("passes", 0, |run| passes(run.log)));
+    let mut benchmark =
+        Benchmark::new(vec![busy(1), busy(2)], 2, options()).metric(FnMetric::new("passes", 0, |run| passes(run.log)));
     benchmark.logs = LogCapture::Capture;
     let mut seen = 0;
     let result = benchmark.run(|_| seen += 1);
@@ -45,9 +49,23 @@ fn benchmark_compares_variants_and_reads_metrics_from_logs() {
         let runs = &result.variants[index].runs;
         runs.iter().filter_map(|r| r.cpu_percent).sum::<f64>() / runs.len() as f64
     };
-    assert!((80.0..=110.0).contains(&cpu(0)), "one busy loop is one core: {}", cpu(0));
-    assert!((170.0..=210.0).contains(&cpu(1)), "two busy loops are two cores: {}", cpu(1));
-    assert!(result.variants.iter().flat_map(|v| &v.runs).all(|r| r.metrics == vec![Some(42.0)]));
+    assert!(
+        (80.0..=110.0).contains(&cpu(0)),
+        "one busy loop is one core: {}",
+        cpu(0)
+    );
+    assert!(
+        (170.0..=210.0).contains(&cpu(1)),
+        "two busy loops are two cores: {}",
+        cpu(1)
+    );
+    assert!(
+        result
+            .variants
+            .iter()
+            .flat_map(|v| &v.runs)
+            .all(|r| r.metrics == vec![Some(42.0)])
+    );
 
     let table = result.table(true);
     let csv = table.render(TableFormat::Csv);
@@ -74,7 +92,12 @@ fn recordings_export_and_chart() {
     .expect("measures");
     let recording = measurement.recording;
     let summary = Summary::of(&recording);
-    assert!(summary.groups_table().render(TableFormat::Markdown).contains("| target |"));
+    assert!(
+        summary
+            .groups_table()
+            .render(TableFormat::Markdown)
+            .contains("| target |")
+    );
     assert!(summary.processes_table(5).rows.len() >= 2);
     assert!(summary.system_table().is_some());
 
@@ -117,11 +140,16 @@ fn recordings_export_and_chart() {
 #[cfg(feature = "tokio")]
 #[tokio::test(flavor = "multi_thread")]
 async fn async_benchmark_matches_the_blocking_one() {
-    let mut benchmark = Benchmark::new(vec![busy(1)], 1, options()).metric(FnMetric::new("passes", 0, |run| passes(run.log)));
+    let mut benchmark =
+        Benchmark::new(vec![busy(1)], 1, options()).metric(FnMetric::new("passes", 0, |run| passes(run.log)));
     benchmark.logs = LogCapture::Capture;
     let result = benchmark.run_async(|_| {}).await;
     assert!(result.problems().is_empty(), "{:?}", result.problems());
     let run = &result.variants[0].runs[0];
-    assert!(run.cpu_percent.is_some_and(|cpu| (80.0..=110.0).contains(&cpu)), "{:?}", run.cpu_percent);
+    assert!(
+        run.cpu_percent.is_some_and(|cpu| (80.0..=110.0).contains(&cpu)),
+        "{:?}",
+        run.cpu_percent
+    );
     assert_eq!(run.metrics, vec![Some(42.0)]);
 }

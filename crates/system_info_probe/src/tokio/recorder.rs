@@ -1,14 +1,20 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
-use tokio::sync::{mpsc, watch};
-use tokio::task::JoinHandle;
-use tokio::time::{Instant, MissedTickBehavior};
+use tokio::{
+    sync::{mpsc, watch},
+    task::JoinHandle,
+    time::{Instant, MissedTickBehavior},
+};
 
 use super::AsyncSampler;
-use crate::blocking::RecorderOptions;
-use crate::error::{ProbeError, ProbeResult};
-use crate::recording::{Recording, RecordingBuilder, RecordingConfig, Tick};
+use crate::{
+    blocking::RecorderOptions,
+    error::{ProbeError, ProbeResult},
+    recording::{Recording, RecordingBuilder, RecordingConfig, Tick},
+};
 
 /// Samples in a tokio task until stopped or a limit is reached.
 pub struct AsyncRecorder;
@@ -23,7 +29,9 @@ impl AsyncRecorder {
         ticks: Option<mpsc::Sender<Tick>>,
     ) -> ProbeResult<AsyncRecorderHandle> {
         if options.interval.is_zero() {
-            return Err(ProbeError::InvalidConfig("the sampling interval must be above zero".to_string()));
+            return Err(ProbeError::InvalidConfig(
+                "the sampling interval must be above zero".to_string(),
+            ));
         }
         let (stop, stopped) = watch::channel(false);
         let count = Arc::new(AtomicUsize::new(0));

@@ -1,17 +1,25 @@
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashSet,
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 use log::{debug, info, warn};
-use system_info_probe::process::{
-    Coverage, DetailRefresh, Pattern, ProcessDetail, ProcessInterval, ProcessKey, ProcessSampler, ProcessSamplerConfig, ProcessSnapshot, Selection,
-    Selector,
+use system_info_probe::{
+    process::{
+        Coverage, DetailRefresh, Pattern, ProcessDetail, ProcessInterval, ProcessKey, ProcessSampler,
+        ProcessSamplerConfig, ProcessSnapshot, Selection, Selector,
+    },
+    system::{SystemSample, SystemSampler},
 };
-use system_info_probe::system::{SystemSample, SystemSampler};
 
-use crate::collector::settings::CollectSettings;
-use crate::collector::shared_state::{ProcessSnapshot as TrackedProcess, SharedState, SysinfoSnapshot};
+use crate::collector::{
+    settings::CollectSettings,
+    shared_state::{ProcessSnapshot as TrackedProcess, SharedState, SysinfoSnapshot},
+};
 
 /// Machine CPU and memory, and the processes matching each `--process-cmd-to-search` pattern -
 /// every matching process, summed, including ones started later.
@@ -37,7 +45,10 @@ pub async fn run(settings: Arc<CollectSettings>, state: Arc<RwLock<SharedState>>
         }
 
         let start = Instant::now();
-        let current = system.sample().inspect_err(|e| warn!("Reading CPU and memory failed: {e}")).ok();
+        let current = system
+            .sample()
+            .inspect_err(|e| warn!("Reading CPU and memory failed: {e}"))
+            .ok();
         let snapshot = match (&previous_system, &current) {
             (Some(before), Some(now)) => Some(system_snapshot(before, now)),
             _ => None,
@@ -119,7 +130,10 @@ impl ProcessTracker {
             }
         };
         let launchers = own_lineage(&current);
-        let changes = self.previous.as_ref().map(|previous| ProcessInterval::between(previous, &current));
+        let changes = self
+            .previous
+            .as_ref()
+            .map(|previous| ProcessInterval::between(previous, &current));
         let mut out = Vec::with_capacity(self.patterns.len());
         for ((name, selection), matched) in self.patterns.iter_mut().zip(&mut self.matched) {
             let members: HashSet<ProcessKey> = selection
@@ -143,7 +157,10 @@ impl ProcessTracker {
             });
             out.push(Some(TrackedProcess {
                 cpu_usage: cpu as f32,
-                memory_mb: keys.iter().map(|key| bytes_to_mb(current.processes[*key].rss_bytes)).sum(),
+                memory_mb: keys
+                    .iter()
+                    .map(|key| bytes_to_mb(current.processes[*key].rss_bytes))
+                    .sum(),
             }));
         }
         self.previous = Some(current);

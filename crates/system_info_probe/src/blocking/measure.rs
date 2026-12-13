@@ -1,11 +1,12 @@
-use std::process::Command;
-use std::time::Instant;
+use std::{process::Command, time::Instant};
 
-use crate::child::{WatchedChild, own_process_group, program_name};
-use crate::error::{ProbeError, ProbeResult};
-use crate::measure::{ChildExit, Ending, MeasureLoop, MeasureOptions, MeasureScope, Measurement, Stopped};
-use crate::recording::RecordingBuilder;
-use crate::snapshot::Sampler;
+use crate::{
+    child::{WatchedChild, own_process_group, program_name},
+    error::{ProbeError, ProbeResult},
+    measure::{ChildExit, Ending, MeasureLoop, MeasureOptions, MeasureScope, Measurement, Stopped},
+    recording::RecordingBuilder,
+    snapshot::Sampler,
+};
 
 /// Starts `command`, lets it warm up, samples it, then kills it - see [`MeasureOptions`].
 /// Stdio is whatever `command` was configured with.
@@ -108,7 +109,8 @@ fn wait_for_exit_until(child: &mut WatchedChild, deadline: Instant) -> ProbeResu
             events: libc::POLLIN,
             revents: 0,
         };
-        let timeout_ms = remaining.as_millis().min(i32::MAX as u128) as i32 + i32::from(!remaining.subsec_nanos().is_multiple_of(1_000_000));
+        let timeout_ms = remaining.as_millis().min(i32::MAX as u128) as i32
+            + i32::from(!remaining.subsec_nanos().is_multiple_of(1_000_000));
         // SAFETY: one valid pollfd for the duration of the call.
         unsafe { libc::poll(&raw mut poll, 1, timeout_ms) };
     }
@@ -143,10 +145,14 @@ mod tests {
             ..MeasureOptions::default()
         };
         let started = Instant::now();
-        let measurement = measure_command(Command::new("true").stdout(std::process::Stdio::null()), &options).expect("runs");
+        let measurement =
+            measure_command(Command::new("true").stdout(std::process::Stdio::null()), &options).expect("runs");
         assert_eq!(measurement.ending, Ending::ExitedDuringWarmup);
         assert!(measurement.recording.ticks.is_empty());
-        assert!(started.elapsed() < Duration::from_secs(4), "exit should end the warm-up early");
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "exit should end the warm-up early"
+        );
         assert!(measurement.exit.is_some_and(|e| e.status.success()));
     }
 

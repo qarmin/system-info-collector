@@ -1,15 +1,19 @@
 //! The benchmark file: variants, a matrix of dimensions they are expanded over, metrics read
 //! from their output and services kept running around every run.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use serde::Deserialize;
 use system_info_probe::measure::{MeasureOptions, MeasureScope, RunLength};
 use system_info_report::benchmark::Variant;
 
-use crate::duration::DurationText;
-use crate::metric::{Extract, LogMetric};
+use crate::{
+    duration::DurationText,
+    metric::{Extract, LogMetric},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "lowercase")]
@@ -174,7 +178,11 @@ impl File {
                     dimensions: combination,
                     program: fill(&spec.program)?,
                     args: spec.args.iter().map(|a| fill(a)).collect::<Result<_, _>>()?,
-                    env: spec.env.iter().map(|(k, v)| Ok((k.clone(), fill(v)?))).collect::<Result<_, String>>()?,
+                    env: spec
+                        .env
+                        .iter()
+                        .map(|(k, v)| Ok((k.clone(), fill(v)?)))
+                        .collect::<Result<_, String>>()?,
                     cwd: spec.cwd.clone(),
                 });
             }
@@ -290,8 +298,13 @@ extract = "rate"
     fn rejects_typos_and_contradictions() {
         substitute("{sise}", &[("size".to_string(), "1".to_string())]).expect_err("typo");
         substitute("{open", &[]).expect_err("unclosed");
-        assert_eq!(substitute("a{{b}}{x}", &[("x".to_string(), "1".to_string())]), Ok("a{b}1".to_string()));
-        let both: File = toml::from_str("duration = \"1s\"\nuntil_exit = true\n[[variant]]\nname = \"x\"\nprogram = \"x\"\n").expect("parses");
+        assert_eq!(
+            substitute("a{{b}}{x}", &[("x".to_string(), "1".to_string())]),
+            Ok("a{b}1".to_string())
+        );
+        let both: File =
+            toml::from_str("duration = \"1s\"\nuntil_exit = true\n[[variant]]\nname = \"x\"\nprogram = \"x\"\n")
+                .expect("parses");
         both.measure_options().expect_err("contradiction");
         toml::from_str::<File>("bogus = 1\n[[variant]]\nname = \"x\"\nprogram = \"x\"\n").expect_err("unknown key");
     }

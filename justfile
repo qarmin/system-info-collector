@@ -1,3 +1,5 @@
+
+BIN_NAME := "system_info_collector"
 # Examples:
 #   just full_install
 #   just full_install "cpu-usage-total memory-used memory-free memory-available network-rx network-tx network-total gpu-utilization gpu-memory-used gpu-temperature disk-used disk-available disk-busy" "/ /home"
@@ -40,6 +42,9 @@ zig_version := "0.16.0"
 export CARGO_ZIGBUILD_ZIG_PATH := env("CARGO_ZIGBUILD_ZIG_PATH", if path_exists(home_directory() / ".cargo/bin/zig") == "true" { home_directory() / ".cargo/bin/zig" } else { "zig" })
 
 # ─── setup: checking and installing the tools the other recipes need ─────────
+
+default:
+    @just --list
 
 # Read-only; exits non-zero when a required tool is missing. Never calls sudo - system
 # packages are printed as an install command instead.
@@ -110,7 +115,7 @@ setup:
     #!/usr/bin/env bash
     set -e
     rustup component add clippy
-    rustup toolchain install nightly --profile minimal --component rustfmt
+    rustup component add rustfmt
     rustup target add armv7-unknown-linux-gnueabihf aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu
     command -v cargo-zigbuild >/dev/null 2>&1 || cargo install cargo-zigbuild --locked
 
@@ -157,9 +162,9 @@ cross_x86_64:
 [doc('Formats, applies clippy fixes, formats again')]
 [group('dev')]
 fix:
-    cargo +nightly fmt
-    cargo clippy --fix --allow-dirty --allow-staged --all-targets --all-features
-    cargo +nightly fmt
+    scripts/timed.sh fix cargo +nightly fmt
+    scripts/timed.sh fix cargo clippy --fix --allow-dirty --allow-staged --all-targets --all-features
+    scripts/timed.sh fix cargo +nightly fmt
 
 # `-i` also raises the requirements written in Cargo.toml, not just the lockfile,
 # so a semver-breaking bump is actually picked up. Needs cargo-edit.
@@ -551,3 +556,24 @@ revoke_key ip_address remote_user="root":
     (crontab -l 2>/dev/null | grep -v claude-tmp-expiry) | crontab -
     echo key removed
     EOF
+
+
+# clippy autofix without formatting, for the edit loop
+[group('fix')]
+fix-noformat:
+    scripts/timed.sh fix-noformat cargo clippy --fix --allow-dirty --allow-staged --all-features --all-targets
+
+# checks only: formatting and clippy as errors
+[group('fix')]
+lint:
+    scripts/timed.sh lint cargo fmt --all --check
+    scripts/timed.sh lint cargo clippy --workspace --all-features --all-targets -- -D warnings
+
+[group('test')]
+test:
+    scripts/timed.sh test cargo test --all-features --all-targets
+
+# non-Rust dependency sync (npm/python/...), mostly empty for a pure-Rust project
+[group('setup')]
+sync:
+    # cd frontend && npm ci && npm run build

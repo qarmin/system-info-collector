@@ -1,13 +1,19 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+        mpsc::{self, RecvTimeoutError},
+    },
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
 
-use crate::error::{ProbeError, ProbeResult};
-use crate::recording::{Recording, RecordingBuilder, RecordingConfig, Tick};
-use crate::schedule::next_deadline;
-use crate::snapshot::Sampler;
+use crate::{
+    error::{ProbeError, ProbeResult},
+    recording::{Recording, RecordingBuilder, RecordingConfig, Tick},
+    schedule::next_deadline,
+    snapshot::Sampler,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecorderOptions {
@@ -40,7 +46,9 @@ impl Recorder {
         on_tick: Option<TickCallback>,
     ) -> ProbeResult<RecorderHandle> {
         if options.interval.is_zero() {
-            return Err(ProbeError::InvalidConfig("the sampling interval must be above zero".to_string()));
+            return Err(ProbeError::InvalidConfig(
+                "the sampling interval must be above zero".to_string(),
+            ));
         }
         let (stop, stopped) = mpsc::channel();
         let ticks = Arc::new(AtomicUsize::new(0));
@@ -48,7 +56,16 @@ impl Recorder {
             let ticks = Arc::clone(&ticks);
             std::thread::Builder::new()
                 .name("probe-recorder".to_string())
-                .spawn(move || run(sampler, RecordingBuilder::new(recording), options, on_tick, &stopped, &ticks))?
+                .spawn(move || {
+                    run(
+                        sampler,
+                        RecordingBuilder::new(recording),
+                        options,
+                        on_tick,
+                        &stopped,
+                        &ticks,
+                    )
+                })?
         };
         Ok(RecorderHandle { stop, ticks, thread })
     }

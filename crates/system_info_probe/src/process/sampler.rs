@@ -1,6 +1,8 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::Arc,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
 use super::{IoCounters, ProcessInfo, ProcessKey, ProcessSample, ProcessState, Selection, StatusDetail};
 use crate::error::ProbeResult;
@@ -169,7 +171,13 @@ impl ProcessSampler {
 
     #[cfg(target_os = "linux")]
     pub fn with_proc_fs(config: ProcessSamplerConfig, proc_fs: crate::backend::procfs::ProcFs) -> Self {
-        Self::with_backend(config, Backend { proc_fs, pids: Vec::new() })
+        Self::with_backend(
+            config,
+            Backend {
+                proc_fs,
+                pids: Vec::new(),
+            },
+        )
     }
 
     fn with_backend(config: ProcessSamplerConfig, backend: Backend) -> Self {
@@ -197,7 +205,9 @@ impl ProcessSampler {
 
     pub fn sample(&mut self) -> ProbeResult<ProcessSnapshot> {
         let taken_at = Instant::now();
-        let unix_time = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+        let unix_time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64());
         let processes = self.backend.read_basic(&mut self.known, self.config.detail.io())?;
         let focus = self.config.coverage == Coverage::Scope && self.config.detail_scope.is_some();
         let mut snapshot = ProcessSnapshot {
@@ -239,9 +249,14 @@ impl ProcessSampler {
                     process.io = cache.io;
                 }
                 if detail.status() {
-                    let every = if active { Some(refresh.status_every) } else { refresh.idle_status_every };
+                    let every = if active {
+                        Some(refresh.status_every)
+                    } else {
+                        refresh.idle_status_every
+                    };
                     let first_read = cache.status_read_at.is_none();
-                    if first_read || every.is_some_and(|every| DetailCache::due(cache.status_read_at, taken_at, every)) {
+                    if first_read || every.is_some_and(|every| DetailCache::due(cache.status_read_at, taken_at, every))
+                    {
                         cache.status = self.backend.read_status(process.pid());
                         cache.status_read_at = Some(taken_at);
                     }
@@ -307,10 +322,18 @@ impl Backend {
 
     /// One `stat` read per process; cmdline, exe and owner only for processes not seen before or
     /// that have `exec`ed since.
-    fn read_basic(&mut self, known: &mut HashMap<ProcessKey, Known>, _io: bool) -> ProbeResult<BTreeMap<ProcessKey, ProcessSample>> {
+    fn read_basic(
+        &mut self,
+        known: &mut HashMap<ProcessKey, Known>,
+        _io: bool,
+    ) -> ProbeResult<BTreeMap<ProcessKey, ProcessSample>> {
         let fs = &self.proc_fs;
         fs.pids_into(&mut self.pids)?;
-        let frozen: HashMap<u32, ProcessKey> = known.iter().filter(|(_, k)| k.frozen.is_some()).map(|(key, _)| (key.pid, *key)).collect();
+        let frozen: HashMap<u32, ProcessKey> = known
+            .iter()
+            .filter(|(_, k)| k.frozen.is_some())
+            .map(|(key, _)| (key.pid, *key))
+            .collect();
         let mut processes = BTreeMap::new();
         for &pid in &self.pids {
             // Listed and known to be outside the scope: present, not read.
@@ -324,7 +347,10 @@ impl Backend {
                     pid,
                     start: stat.start_ticks,
                 };
-                let cached = known.get(&key).filter(|k| k.comm == stat.comm).map(|k| Arc::clone(&k.info));
+                let cached = known
+                    .get(&key)
+                    .filter(|k| k.comm == stat.comm)
+                    .map(|k| Arc::clone(&k.info));
                 let fresh = cached.is_none().then(|| (stat.comm.to_string(), stat.kernel_thread));
                 let fields = StatFields {
                     ppid: stat.ppid,
@@ -415,7 +441,11 @@ impl Backend {
     }
 
     #[expect(clippy::unnecessary_wraps, reason = "same signature as the Linux backend")]
-    fn read_basic(&mut self, known: &mut HashMap<ProcessKey, Known>, io: bool) -> ProbeResult<BTreeMap<ProcessKey, ProcessSample>> {
+    fn read_basic(
+        &mut self,
+        known: &mut HashMap<ProcessKey, Known>,
+        io: bool,
+    ) -> ProbeResult<BTreeMap<ProcessKey, ProcessSample>> {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, ThreadKind, UpdateKind};
 
         let refresh = ProcessRefreshKind::nothing()
@@ -426,7 +456,8 @@ impl Backend {
             .with_exe(UpdateKind::OnlyIfNotSet)
             .with_cmd(UpdateKind::OnlyIfNotSet);
         let refresh = if io { refresh.with_disk_usage() } else { refresh };
-        self.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh);
+        self.sys
+            .refresh_processes_specifics(ProcessesToUpdate::All, true, refresh);
 
         let mut processes = BTreeMap::new();
         for process in self.sys.processes().values() {
@@ -543,7 +574,8 @@ mod tests {
         fn process(&self, pid: u32, comm: &str, utime: u64, cmdline: &str) {
             let dir = self.root.join(pid.to_string());
             std::fs::create_dir_all(&dir).expect("pid dir");
-            let stat = format!("{pid} ({comm}) S 1 {pid} {pid} 0 -1 4194560 0 0 0 0 {utime} 0 0 0 20 0 1 0 500 1000 100 0");
+            let stat =
+                format!("{pid} ({comm}) S 1 {pid} {pid} 0 -1 4194560 0 0 0 0 {utime} 0 0 0 20 0 1 0 500 1000 100 0");
             std::fs::write(dir.join("stat"), stat).expect("write");
             std::fs::write(dir.join("cmdline"), cmdline.replace(' ', "\0")).expect("write");
         }
@@ -645,9 +677,9 @@ mod tests {
         fixture.process(20, "target", 100, "target");
         let mut sampler = fixture.sampler(ProcessSamplerConfig {
             detail: ProcessDetail::Basic,
-            detail_scope: Some(Selection::new(crate::process::Selector::Pattern(crate::process::Pattern::name_is(
-                "target",
-            )))),
+            detail_scope: Some(Selection::new(crate::process::Selector::Pattern(
+                crate::process::Pattern::name_is("target"),
+            ))),
             refresh: DetailRefresh::default(),
             coverage: Coverage::Scope,
         });
@@ -671,7 +703,12 @@ mod tests {
         // Presence is still tracked through the listing.
         fixture.remove(10);
         assert_eq!(
-            sampler.sample().expect("sample").iter().map(ProcessSample::pid).collect::<Vec<_>>(),
+            sampler
+                .sample()
+                .expect("sample")
+                .iter()
+                .map(ProcessSample::pid)
+                .collect::<Vec<_>>(),
             vec![20, 30]
         );
     }

@@ -1,11 +1,15 @@
 //! Vivante GPUs behind NXP's `galcore` driver (i.MX).  The driver exposes no load figure, so
 //! the 3D core's idle register is sampled every few milliseconds on a thread of its own.
 
-use std::os::unix::fs::OpenOptionsExt;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::thread::JoinHandle;
-use std::time::Duration;
+use std::{
+    os::unix::fs::OpenOptionsExt,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    thread::JoinHandle,
+    time::Duration,
+};
 
 use super::{Gpu, GpuKind, GpuReading};
 
@@ -67,7 +71,14 @@ fn utilization_percent(counters: u64) -> Option<u32> {
 /// `registerBases` lists one base per core, 3D first, e.g. `939524096,944766976,0,...`.  The
 /// scalar `registerMemBase` is a module default (0x80000000 = RAM) that platform probing never updates.
 pub fn parse_core_register_base(register_bases: &str) -> Option<u64> {
-    register_bases.trim().split(',').next()?.trim().parse().ok().filter(|&base| base != 0)
+    register_bases
+        .trim()
+        .split(',')
+        .next()?
+        .trim()
+        .parse()
+        .ok()
+        .filter(|&base| base != 0)
 }
 
 /// First line of `gc/version` is `6.4.3.p2.336687 built at <hash>`.
@@ -79,7 +90,9 @@ pub fn parse_version(version: &str) -> Option<String> {
 pub fn parse_model(info: &str) -> Option<String> {
     let mut in_core_0 = false;
     for line in info.lines() {
-        let Some((key, value)) = line.split_once(':') else { continue };
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
         match key.trim() {
             "gpu" => in_core_0 = value.trim() == "0",
             "model" if in_core_0 => return Some(value.trim().to_string()),
@@ -102,8 +115,14 @@ pub fn parse_meminfo(meminfo: &str) -> Option<MemInfo> {
     let mut total_bytes = 0;
     let mut found = false;
     for line in meminfo.lines() {
-        let Some((key, value)) = line.split_once(':') else { continue };
-        let Some(bytes) = value.trim().strip_suffix('B').and_then(|v| v.trim().parse::<u64>().ok()) else {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let Some(bytes) = value
+            .trim()
+            .strip_suffix('B')
+            .and_then(|v| v.trim().parse::<u64>().ok())
+        else {
             continue;
         };
         match key.trim() {
@@ -115,7 +134,10 @@ pub fn parse_meminfo(meminfo: &str) -> Option<MemInfo> {
             _ => {}
         }
     }
-    found.then_some(MemInfo { used_bytes, total_bytes })
+    found.then_some(MemInfo {
+        used_bytes,
+        total_bytes,
+    })
 }
 
 fn read_meminfo() -> Option<MemInfo> {
@@ -134,7 +156,10 @@ impl IdleRegister {
     fn open(register_base: u64) -> std::io::Result<Self> {
         let page_base = register_base & !(MAP_LEN as u64 - 1);
         let offset = libc::off64_t::try_from(page_base).map_err(std::io::Error::other)?;
-        let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_SYNC).open("/dev/mem")?;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_SYNC)
+            .open("/dev/mem")?;
         // SAFETY: fresh shared read-only mapping of one page; validity is checked against MAP_FAILED.
         let map = unsafe {
             libc::mmap64(
@@ -151,6 +176,10 @@ impl IdleRegister {
         }
         let register_offset = (register_base - page_base) as usize + IDLE_REGISTER_OFFSET;
         // SAFETY: register_offset + 4 <= MAP_LEN, the base comes page-aligned from galcore.
+        #[expect(
+            clippy::cast_ptr_alignment,
+            reason = "register offsets are 4-byte aligned and the map is page-aligned"
+        )]
         let register = unsafe { map.cast::<u8>().add(register_offset).cast::<u32>() };
         Ok(Self { map, register })
     }
@@ -185,12 +214,14 @@ impl VivanteReader {
         let thread = {
             let counters = Arc::clone(&counters);
             let stop = Arc::clone(&stop);
-            std::thread::Builder::new().name("vivante-sampler".to_string()).spawn(move || {
-                while !stop.load(Ordering::Relaxed) {
-                    counters.fetch_add(ONE_SAMPLE | u64::from(is_busy(register.read())), Ordering::Relaxed);
-                    std::thread::sleep(SAMPLE_PERIOD);
-                }
-            })?
+            std::thread::Builder::new()
+                .name("vivante-sampler".to_string())
+                .spawn(move || {
+                    while !stop.load(Ordering::Relaxed) {
+                        counters.fetch_add(ONE_SAMPLE | u64::from(is_busy(register.read())), Ordering::Relaxed);
+                        std::thread::sleep(SAMPLE_PERIOD);
+                    }
+                })?
         };
         Ok(Self {
             counters,
@@ -200,7 +231,7 @@ impl VivanteReader {
     }
 
     /// Utilization since the previous read.
-    pub fn read(&mut self) -> GpuReading {
+    pub fn read(&self) -> GpuReading {
         let memory = read_meminfo();
         GpuReading {
             utilization_percent: utilization_percent(self.counters.swap(0, Ordering::Relaxed)),

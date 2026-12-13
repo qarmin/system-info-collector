@@ -1,17 +1,18 @@
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, RwLock, atomic::AtomicBool};
 
 use anyhow::Error;
 use log::{info, warn};
 use system_info_probe::system::MachineInfo;
 use tokio::task::JoinSet;
 
-use crate::collector::discovery::{RuntimeDiscovery, discover_disks, discover_gpus, discover_interfaces};
-use crate::collector::settings::CollectSettings;
-use crate::collector::shared_state::SharedState;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::collector::workers::ping_worker;
-use crate::collector::workers::{disk_io_worker, file_writer, gpu_worker, network_worker, system_worker};
+use crate::collector::{
+    discovery::{RuntimeDiscovery, discover_disks, discover_gpus, discover_interfaces},
+    settings::CollectSettings,
+    shared_state::SharedState,
+    workers::{disk_io_worker, file_writer, gpu_worker, network_worker, system_worker},
+};
 
 /// The central collection engine.
 ///
@@ -37,8 +38,16 @@ impl CollectorEngine {
         // metric is being collected. `discover_interfaces`/`discover_disks` already
         // self-gate on the --network/--all-networks/--disk/--all-disks CLI flags.
         let gpus = discover_gpus();
-        let interfaces = discover_interfaces(&settings.network_interfaces, settings.all_networks, &settings.excluded_networks);
-        let disks = discover_disks(&settings.disk_mount_points, settings.all_disks, &settings.excluded_disks);
+        let interfaces = discover_interfaces(
+            &settings.network_interfaces,
+            settings.all_networks,
+            &settings.excluded_networks,
+        );
+        let disks = discover_disks(
+            &settings.disk_mount_points,
+            settings.all_disks,
+            &settings.excluded_disks,
+        );
 
         let mut warnings = Vec::new();
         #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), expect(unused_mut))]
@@ -122,7 +131,13 @@ impl CollectorEngine {
         // Rotate old backups and open the data file.
         file_writer::backup_old_file(&self.settings)?;
         let mut data_file = file_writer::open_data_file(&self.settings)?;
-        let csv_header = file_writer::write_csv_header(&mut data_file, &MachineInfo::read(), &self.settings, &discovery, app_version)?;
+        let csv_header = file_writer::write_csv_header(
+            &mut data_file,
+            &MachineInfo::read(),
+            &self.settings,
+            &discovery,
+            app_version,
+        )?;
 
         let on_row = Arc::new(on_row);
 
@@ -135,7 +150,7 @@ impl CollectorEngine {
             Arc::clone(&self.shutdown),
         ));
 
-        // network worker — only when network modes are selected and interfaces found
+        // network worker - only when network modes are selected and interfaces found
         if needs_network && !discovery.interfaces.is_empty() {
             join_set.spawn(network_worker::run(
                 Arc::clone(&self.settings),
@@ -145,7 +160,7 @@ impl CollectorEngine {
             ));
         }
 
-        // disk I/O worker — only when a disk I/O metric is selected and disks were found
+        // disk I/O worker - only when a disk I/O metric is selected and disks were found
         if needs_disk_io && !discovery.disks.is_empty() {
             join_set.spawn(disk_io_worker::run(
                 Arc::clone(&self.settings),
@@ -174,7 +189,7 @@ impl CollectorEngine {
             ));
         }
 
-        // file_writer — the "coordinator" that aggregates snapshots into CSV rows
+        // file_writer - the "coordinator" that aggregates snapshots into CSV rows
         join_set.spawn(file_writer::run(
             Arc::clone(&self.settings),
             Arc::clone(&self.state),

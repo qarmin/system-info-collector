@@ -1,18 +1,24 @@
 //! Running programs repeatedly under measurement and comparing them: variants x repeats, with the
 //! median of each figure and, optionally, its range.
 
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::{
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Duration,
+};
 
-use system_info_probe::ProbeResult;
-use system_info_probe::measure::{Ending, MeasureOptions, Measurement, TARGET_GROUP};
-use system_info_probe::recording::Recording;
+use system_info_probe::{
+    ProbeResult,
+    measure::{Ending, MeasureOptions, Measurement, TARGET_GROUP},
+    recording::Recording,
+};
 
-use crate::stats::Stats;
-use crate::summary::{GroupSummary, Summary};
-use crate::table::{Cell, Table};
+use crate::{
+    stats::Stats,
+    summary::{GroupSummary, Summary},
+    table::{Cell, Table},
+};
 
 /// One program to run, plus labels that become table columns (e.g. `size=1024x768`, `mode=idle`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -251,7 +257,13 @@ impl Benchmark {
         Ok(Prepared { command, log })
     }
 
-    fn finish(&self, variant: &Variant, repeat: usize, log: Option<&RunLog>, measured: ProbeResult<Measurement>) -> RunResult {
+    fn finish(
+        &self,
+        variant: &Variant,
+        repeat: usize,
+        log: Option<&RunLog>,
+        measured: ProbeResult<Measurement>,
+    ) -> RunResult {
         let text = log
             .and_then(|log| std::fs::read(&log.path).ok())
             .map(|b| String::from_utf8_lossy(&b).into_owned())
@@ -270,7 +282,11 @@ impl Benchmark {
         };
         let summary = Summary::of(&measurement.recording);
         let Some(group) = summary.group(TARGET_GROUP) else {
-            return failed(repeat, "no target group in the recording".to_string(), self.metrics.len());
+            return failed(
+                repeat,
+                "no target group in the recording".to_string(),
+                self.metrics.len(),
+            );
         };
         let output = RunOutput {
             variant,
@@ -298,7 +314,11 @@ impl Benchmark {
 
     fn result(&self, runs: Vec<Vec<RunResult>>) -> BenchmarkResult {
         BenchmarkResult {
-            metrics: self.metrics.iter().map(|m| (m.name().to_string(), m.decimals())).collect(),
+            metrics: self
+                .metrics
+                .iter()
+                .map(|m| (m.name().to_string(), m.decimals()))
+                .collect(),
             variants: self
                 .variants
                 .iter()
@@ -328,7 +348,12 @@ impl Benchmark {
         self.result(runs)
     }
 
-    fn run_once(&self, variant: &Variant, repeat: usize, measure: impl FnOnce(&mut Command) -> ProbeResult<Measurement>) -> RunResult {
+    fn run_once(
+        &self,
+        variant: &Variant,
+        repeat: usize,
+        measure: impl FnOnce(&mut Command) -> ProbeResult<Measurement>,
+    ) -> RunResult {
         if let Some(hooks) = &self.hooks
             && let Err(e) = hooks.before(variant, repeat)
         {
@@ -364,7 +389,8 @@ impl Benchmark {
             }
             let result = match self.prepare(variant, repeat) {
                 Ok(mut prepared) => {
-                    let measured = system_info_probe::tokio::measure_command(&mut prepared.command, &self.options).await;
+                    let measured =
+                        system_info_probe::tokio::measure_command(&mut prepared.command, &self.options).await;
                     self.finish(variant, repeat, prepared.log.as_ref(), measured)
                 }
                 Err(e) => self.finish(variant, repeat, None, Err(e.into())),
@@ -404,7 +430,11 @@ impl BenchmarkResult {
         }
         type Figure = (String, fn(f64) -> Cell, Box<dyn Fn(&RunResult) -> Option<f64>>);
         let mut figures: Vec<Figure> = vec![
-            ("cpu".to_string(), Cell::Percent, Box::new(|r: &RunResult| r.cpu_percent)),
+            (
+                "cpu".to_string(),
+                Cell::Percent,
+                Box::new(|r: &RunResult| r.cpu_percent),
+            ),
             (
                 "cpu time".to_string(),
                 |v| Cell::Duration(Duration::from_secs_f64(v.max(0.0))),
@@ -480,7 +510,11 @@ impl BenchmarkResult {
                 if let Some(error) = &run.error {
                     out.push(format!("{} run {}: {error}", result.variant.name, run.repeat + 1));
                 } else if run.ending == Ending::ExitedDuringWarmup {
-                    out.push(format!("{} run {}: exited during the warm-up", result.variant.name, run.repeat + 1));
+                    out.push(format!(
+                        "{} run {}: exited during the warm-up",
+                        result.variant.name,
+                        run.repeat + 1
+                    ));
                 }
             }
         }

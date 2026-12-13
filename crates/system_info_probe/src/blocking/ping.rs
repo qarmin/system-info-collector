@@ -1,12 +1,19 @@
-use std::net::{IpAddr, ToSocketAddrs};
-use std::os::fd::AsRawFd;
-use std::time::{Duration, Instant};
+use std::{
+    net::{IpAddr, ToSocketAddrs},
+    os::fd::AsRawFd,
+    time::{Duration, Instant},
+};
 
 use socket2::Socket;
 
-use crate::error::{ProbeError, ProbeResult};
-use crate::ping::icmp::{self, Echoes, Family};
-use crate::ping::{PingTarget, default_gateway, prefer_ipv4, socket_error_hint};
+use crate::{
+    error::{ProbeError, ProbeResult},
+    ping::{
+        PingTarget, default_gateway,
+        icmp::{self, Echoes, Family},
+        prefer_ipv4, socket_error_hint,
+    },
+};
 
 /// Sends echoes over one socket per address family and waits on both with `poll`.
 pub struct Pinger {
@@ -19,7 +26,8 @@ pub struct Pinger {
 impl Pinger {
     /// Fails when no ICMP socket can be opened, with a hint on which permission is missing.
     pub fn new() -> ProbeResult<Self> {
-        let v4 = icmp::open(Family::V4).map_err(|e| ProbeError::InvalidConfig(format!("Ping unavailable - {}", socket_error_hint(&e))))?;
+        let v4 = icmp::open(Family::V4)
+            .map_err(|e| ProbeError::InvalidConfig(format!("Ping unavailable - {}", socket_error_hint(&e))))?;
         Ok(Self {
             v4,
             v6: None,
@@ -37,7 +45,12 @@ impl Pinger {
 
     /// Like [`Self::ping_all`], but hands over each result as soon as it is known - a reply the
     /// moment it arrives, a loss at the timeout - so a slow target does not delay the rest.
-    pub fn ping_each(&mut self, addresses: &[IpAddr], timeout: Duration, mut on_result: impl FnMut(usize, Option<Duration>)) {
+    pub fn ping_each(
+        &mut self,
+        addresses: &[IpAddr],
+        timeout: Duration,
+        mut on_result: impl FnMut(usize, Option<Duration>),
+    ) {
         self.echoes.clear();
         for (index, address) in addresses.iter().enumerate() {
             let family = Family::of(*address);
@@ -80,7 +93,9 @@ impl Pinger {
                 } else {
                     continue;
                 };
-                icmp::drain(socket, family, &mut self.echoes, &mut |index, rtt| on_result(index, Some(rtt)));
+                icmp::drain(socket, family, &mut self.echoes, &mut |index, rtt| {
+                    on_result(index, Some(rtt))
+                });
             }
         }
         for index in self.echoes.take_unanswered() {
@@ -99,7 +114,9 @@ fn socket_for<'a>(v4: &'a Socket, v6: &'a mut Option<Result<Socket, String>>, fa
         Family::V6 => v6
             .get_or_insert_with(|| {
                 icmp::open(Family::V6)
-                    .inspect_err(|e| log::warn!("Could not open an ICMPv6 socket ({e}), IPv6 targets will show as lost"))
+                    .inspect_err(|e| {
+                        log::warn!("Could not open an ICMPv6 socket ({e}), IPv6 targets will show as lost")
+                    })
                     .map_err(|e| e.to_string())
             })
             .as_ref()
@@ -135,7 +152,10 @@ mod tests {
         let Ok(mut pinger) = Pinger::new() else { return };
         // TEST-NET-1, reserved for documentation and never routed.
         let started = Instant::now();
-        assert_eq!(pinger.ping("192.0.2.1".parse().expect("valid"), Duration::from_millis(300)), None);
+        assert_eq!(
+            pinger.ping("192.0.2.1".parse().expect("valid"), Duration::from_millis(300)),
+            None
+        );
         assert!(started.elapsed() < Duration::from_secs(2));
     }
 }

@@ -1,16 +1,27 @@
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use log::info;
 use system_info_probe::gpu::GpuSampler;
 
-use crate::collector::discovery::RuntimeDiscovery;
-use crate::collector::settings::CollectSettings;
-use crate::collector::shared_state::{GpuSnapshot, SharedState};
+use crate::collector::{
+    discovery::RuntimeDiscovery,
+    settings::CollectSettings,
+    shared_state::{GpuSnapshot, SharedState},
+};
 
 /// Every discovered GPU, whatever the vendor, into `state.latest_gpus[gpu_index]`.
-pub async fn run(settings: Arc<CollectSettings>, state: Arc<RwLock<SharedState>>, shutdown: Arc<AtomicBool>, discovery: Arc<RuntimeDiscovery>) {
+pub async fn run(
+    settings: Arc<CollectSettings>,
+    state: Arc<RwLock<SharedState>>,
+    shutdown: Arc<AtomicBool>,
+    discovery: Arc<RuntimeDiscovery>,
+) {
     let mut sampler = GpuSampler::new(discovery.gpus.iter().map(|g| g.gpu.clone()).collect());
     let interval_ms = (settings.gpu_interval_secs * 1000.0) as u64;
     let mut interval = tokio::time::interval(Duration::from_millis(interval_ms.max(50)));

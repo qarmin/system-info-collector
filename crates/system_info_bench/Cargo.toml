@@ -18,7 +18,7 @@ system_info_report = { path = "../system_info_report", version = "0.8.0", defaul
 clap = { version = "4.6", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-toml = { version = "1.1", default-features = false, features = ["parse", "serde", "preserve_order"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "preserve_order"] }
 regex-lite = "0.1"
 
 [target.'cfg(unix)'.dependencies]

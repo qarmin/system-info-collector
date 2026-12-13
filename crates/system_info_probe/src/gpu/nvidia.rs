@@ -1,5 +1,4 @@
-use nvml_wrapper::Nvml;
-use nvml_wrapper::enum_wrappers::device::TemperatureSensor;
+use nvml_wrapper::{Nvml, enum_wrappers::device::TemperatureSensor};
 
 use super::{Gpu, GpuKind, GpuReading};
 
@@ -33,7 +32,10 @@ pub fn discover(gpus: &mut Vec<Gpu>) {
 }
 
 pub fn read(nvml: &Nvml, index: u32) -> Option<GpuReading> {
-    let device = nvml.device_by_index(index).inspect_err(|e| log::debug!("NVIDIA GPU {index}: {e}")).ok()?;
+    let device = nvml
+        .device_by_index(index)
+        .inspect_err(|e| log::debug!("NVIDIA GPU {index}: {e}"))
+        .ok()?;
     let memory = device.memory_info().ok();
     Some(GpuReading {
         utilization_percent: device.utilization_rates().ok().map(|u| u.gpu),

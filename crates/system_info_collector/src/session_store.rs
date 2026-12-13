@@ -3,11 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::collector::session_recorder::{PREFIX_READ_BYTES, SessionData, SessionMeta, parse_meta_prefix};
 use anyhow::{Context, Error};
 use chrono::Local;
 use log::info;
 use serde::Serialize;
+
+use crate::collector::session_recorder::{PREFIX_READ_BYTES, SessionData, SessionMeta, parse_meta_prefix};
 
 pub const DEFAULT_SESSION_DIR: &str = "sessions";
 
@@ -38,10 +39,12 @@ impl SessionStore {
     }
 
     pub fn save(&self, data: &SessionData) -> Result<PathBuf, Error> {
-        std::fs::create_dir_all(&self.dir).context(format!("Failed to create session directory {}", self.dir.display()))?;
-        let path = self
-            .dir
-            .join(format!("{FILE_PREFIX}{}{FILE_SUFFIX}", Local::now().format("%Y-%m-%d_%H-%M-%S")));
+        std::fs::create_dir_all(&self.dir)
+            .context(format!("Failed to create session directory {}", self.dir.display()))?;
+        let path = self.dir.join(format!(
+            "{FILE_PREFIX}{}{FILE_SUFFIX}",
+            Local::now().format("%Y-%m-%d_%H-%M-%S")
+        ));
         write_session(&path, data)?;
         Ok(path)
     }
@@ -87,7 +90,8 @@ impl SessionStore {
 
 pub fn write_session(path: &Path, data: &SessionData) -> Result<(), Error> {
     let file = std::fs::File::create(path).context(format!("Failed to create {}", path.display()))?;
-    serde_json::to_writer(std::io::BufWriter::new(file), data).context(format!("Failed to write {}", path.display()))?;
+    serde_json::to_writer(std::io::BufWriter::new(file), data)
+        .context(format!("Failed to write {}", path.display()))?;
     let size = std::fs::metadata(path).map_or(0, |m| m.len());
     info!(
         "Session written to {} ({})",
@@ -103,10 +107,16 @@ fn is_session_file_name(name: &str) -> bool {
     if Path::new(name).components().count() != 1 {
         return false;
     }
-    let Some(stem) = name.strip_prefix(FILE_PREFIX).and_then(|rest| rest.strip_suffix(FILE_SUFFIX)) else {
+    let Some(stem) = name
+        .strip_prefix(FILE_PREFIX)
+        .and_then(|rest| rest.strip_suffix(FILE_SUFFIX))
+    else {
         return false;
     };
-    !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    !stem.is_empty()
+        && stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// Reads just enough of the file to recover `meta`, falling back to a full parse
@@ -135,7 +145,9 @@ fn read_meta(path: &Path) -> Option<SessionMeta> {
         meta: SessionMeta,
     }
     let content = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str::<MetaOnly>(&content).ok().map(|wrapper| wrapper.meta)
+    serde_json::from_str::<MetaOnly>(&content)
+        .ok()
+        .map(|wrapper| wrapper.meta)
 }
 
 /// The viewer with the recording and Chart.js baked in: one file that opens from
@@ -146,7 +158,10 @@ pub fn build_standalone_html(session_json: &str) -> String {
         r#"<script src="/static/chart.min.js"></script>"#,
         &format!("<script>{}</script>", include_str!("serving/chart.min.js")),
     );
-    html.replace("</head>", &format!("<script>window.SESSION_DATA={session_json};</script></head>"))
+    html.replace(
+        "</head>",
+        &format!("<script>window.SESSION_DATA={session_json};</script></head>"),
+    )
 }
 
 #[cfg(test)]
@@ -174,8 +189,12 @@ mod tests {
         }
 
         let store = SessionStore::new("/tmp/sessions");
-        store.path_for("../../etc/passwd").expect_err("traversal must be refused");
-        let resolved = store.path_for("session_2026-01-01_00-00-00.json").expect("plain name is accepted");
+        store
+            .path_for("../../etc/passwd")
+            .expect_err("traversal must be refused");
+        let resolved = store
+            .path_for("session_2026-01-01_00-00-00.json")
+            .expect("plain name is accepted");
         assert_eq!(resolved, Path::new("/tmp/sessions/session_2026-01-01_00-00-00.json"));
     }
 }

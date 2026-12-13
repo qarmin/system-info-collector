@@ -3,10 +3,12 @@
 use std::time::{Duration, Instant};
 
 pub use crate::child::ChildExit;
-use crate::process::{Coverage, DetailRefresh, ProcessDetail, ProcessSamplerConfig, Selection, Selector};
-use crate::recording::{ProcessSeries, Recording, RecordingBuilder, RecordingConfig};
-use crate::schedule::next_deadline;
-use crate::snapshot::SamplerConfig;
+use crate::{
+    process::{Coverage, DetailRefresh, ProcessDetail, ProcessSamplerConfig, Selection, Selector},
+    recording::{ProcessSeries, Recording, RecordingBuilder, RecordingConfig},
+    schedule::next_deadline,
+    snapshot::SamplerConfig,
+};
 
 /// Name of the group holding the measured process in [`Measurement::recording`].
 pub const TARGET_GROUP: &str = "target";
@@ -122,7 +124,9 @@ impl MeasureOptions {
 
     pub(crate) fn validate(&self) -> crate::ProbeResult<()> {
         if self.interval.is_zero() {
-            return Err(crate::ProbeError::InvalidConfig("the sampling interval must be above zero".to_string()));
+            return Err(crate::ProbeError::InvalidConfig(
+                "the sampling interval must be above zero".to_string(),
+            ));
         }
         Ok(())
     }
@@ -169,7 +173,9 @@ impl MeasureLoop {
         if child_exited || (self.attached && group_empty()) {
             return Some(Ending::Exited);
         }
-        self.end.is_some_and(|end| woke_at >= end).then_some(self.ending_at_limit)
+        self.end
+            .is_some_and(|end| woke_at >= end)
+            .then_some(self.ending_at_limit)
     }
 }
 

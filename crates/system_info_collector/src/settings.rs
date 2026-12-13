@@ -1,9 +1,9 @@
-use std::process;
-use std::time::SystemTime;
+use std::{process, time::SystemTime};
 
-use crate::collector::settings::{CollectSettings, ConvertSettings, FindingStruct, SplitMode};
-
-use crate::cli::{CollectArgs, ConvertArgs};
+use crate::{
+    cli::{CollectArgs, ConvertArgs},
+    collector::settings::{CollectSettings, ConvertSettings, FindingStruct, SplitMode},
+};
 
 pub fn build_convert_settings(args: ConvertArgs) -> ConvertSettings {
     ConvertSettings {
@@ -57,7 +57,11 @@ pub fn build_collect_settings(args: CollectArgs) -> CollectSettings {
         process::exit(1);
     }
 
-    if let Some(target) = args.ping_target.iter().find(|t| t.is_empty() || t.contains('=') || t.contains(',')) {
+    if let Some(target) = args
+        .ping_target
+        .iter()
+        .find(|t| t.is_empty() || t.contains('=') || t.contains(','))
+    {
         log::error!("\"{target}\" - a ping target must be non-empty and cannot contain '=' or ','");
         process::exit(1);
     }

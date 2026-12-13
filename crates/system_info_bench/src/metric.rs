@@ -50,7 +50,9 @@ impl LogMetric {
     /// `NAME=PATTERN`, with `:extract` after the name to pick something other than the last match,
     /// e.g. `fps:mean=fps=([\d.]+)`.
     pub fn parse_argument(argument: &str) -> Result<Self, String> {
-        let (head, pattern) = argument.split_once('=').ok_or_else(|| format!("{argument:?} is not NAME=PATTERN"))?;
+        let (head, pattern) = argument
+            .split_once('=')
+            .ok_or_else(|| format!("{argument:?} is not NAME=PATTERN"))?;
         let (name, extract) = match head.split_once(':') {
             Some((name, extract)) => (name, <Extract as clap::ValueEnum>::from_str(extract, true)?),
             None => (head, Extract::Last),

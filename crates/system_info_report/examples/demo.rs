@@ -1,15 +1,21 @@
 //! Records a short workload and writes every report format into the directory given as the
 //! first argument: `cargo run -p system_info_report --example demo -- /tmp/report`.
 
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::{
+    path::PathBuf,
+    process::{Command, Stdio},
+    time::Duration,
+};
 
-use system_info_probe::measure::{MeasureOptions, MeasureScope, RunLength};
-use system_info_probe::recording::ProcessSeries;
-use system_info_report::series::SeriesOptions;
-use system_info_report::svg::{SvgOptions, Theme, charts, document};
-use system_info_report::{Summary, TableFormat};
+use system_info_probe::{
+    measure::{MeasureOptions, MeasureScope, RunLength},
+    recording::ProcessSeries,
+};
+use system_info_report::{
+    Summary, TableFormat,
+    series::SeriesOptions,
+    svg::{SvgOptions, Theme, charts, document},
+};
 
 const WORKLOAD: &str = "\
     (timeout 3 sh -c 'while :; do :; done') & \

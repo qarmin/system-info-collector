@@ -1,4 +1,4 @@
-/// Snapshot of CPU and memory metrics collected by system_worker.
+/// Snapshot of CPU and memory metrics collected by `system_worker`.
 #[derive(Debug, Clone, Default)]
 pub struct SysinfoSnapshot {
     pub cpu_usage_total: f64,
@@ -47,24 +47,24 @@ pub struct ProcessSnapshot {
     pub memory_mb: f64,
 }
 
-/// Central shared state written by workers and read by the file_writer.
+/// Central shared state written by workers and read by the `file_writer`.
 ///
-/// Protected by `std::sync::RwLock` — each worker holds the write lock only for
-/// the brief moment it takes to copy a snapshot struct in.  The file_writer
+/// Protected by `std::sync::RwLock` - each worker holds the write lock only for
+/// the brief moment it takes to copy a snapshot struct in.  The `file_writer`
 /// holds the read lock only long enough to clone the latest snapshots out.
 #[derive(Debug, Default)]
 pub struct SharedState {
-    /// Latest CPU / memory snapshot (written by system_worker).
+    /// Latest CPU / memory snapshot (written by `system_worker`).
     pub latest_sysinfo: Option<SysinfoSnapshot>,
-    /// Latest per-interface network snapshots, indexed by iface_index.
+    /// Latest per-interface network snapshots, indexed by `iface_index`.
     pub latest_networks: Vec<Option<NetworkInterfaceSnapshot>>,
-    /// Latest per-GPU snapshots, indexed by gpu_index.
+    /// Latest per-GPU snapshots, indexed by `gpu_index`.
     pub latest_gpus: Vec<Option<GpuSnapshot>>,
-    /// Latest per-disk I/O snapshots, indexed by disk_index.
+    /// Latest per-disk I/O snapshots, indexed by `disk_index`.
     pub latest_disk_io: Vec<Option<DiskIoSnapshot>>,
-    /// Ping results accumulated since the last row, drained by file_writer.
+    /// Ping results accumulated since the last row, drained by `file_writer`.
     pub ping_windows: Vec<system_info_probe::ping::PingWindow>,
     /// Latest per-process snapshots, indexed by search-pattern slot.
-    /// Written by system_worker alongside sysinfo data.
+    /// Written by `system_worker` alongside sysinfo data.
     pub latest_processes: Vec<Option<ProcessSnapshot>>,
 }
